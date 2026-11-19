@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useCallback, useEffect, useState } from "react"
 import { useCartSync } from "@/hooks/use-cart-sync"
 
 /**
@@ -35,14 +35,18 @@ export function CartSyncWrapper({ children }: { children: React.ReactNode }) {
     checkUserAuth()
   }, [])
 
+  // Stable reference: an inline function here re-created syncCartFromServer on every
+  // render, which restarted the poll and fired an extra /api/cart/sync request each time.
+  const handleSyncUpdate = useCallback((items: unknown[]) => {
+    console.log("[v0] Cart synced across browsers, items:", items.length)
+  }, [])
+
   // Use the cart sync hook for real-time synchronization
   useCartSync({
     userId,
     enabled: isEnabled,
     pollIntervalMs: 5000, // Sync every 5 seconds
-    onSyncUpdate: (items) => {
-      console.log("[v0] Cart synced across browsers, items:", items.length)
-    },
+    onSyncUpdate: handleSyncUpdate,
   })
 
   return <>{children}</>

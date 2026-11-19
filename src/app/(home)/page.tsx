@@ -225,7 +225,7 @@ export default function Home() {
           setHomepageCards(activeCards)
         }
       } catch (error) {
-        console.error("[v0] Error fetching homepage cards:", error)
+        console.error("Error fetching homepage cards:", error)
         setHomepageCards([])
       }
     }

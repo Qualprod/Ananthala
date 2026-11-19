@@ -8,6 +8,8 @@ import { Footer } from "@/components/layout/footer"
 import Image from "next/image"
 import { IndianRupee, ShoppingCart, ChevronRight, MapPin, Check, AlertCircle, Building2 } from "lucide-react"
 import { useCart } from "@/contexts/cart-context"
+import { ComplementaryItemsList } from "@/components/cart/complementary-items-list"
+import { useComplementaryPrices } from "@/hooks/use-complementary-prices"
 import { getAllStates, getCitiesForState } from "@/lib/indian-states-cities"
 import { useToast } from "@/hooks/use-toast"
 import { CountryCodeSelect } from "@/components/ui/country-code-select"
@@ -336,6 +338,14 @@ useEffect(() => {
   // Calculate total discount from all applied coupons
   const totalDiscount = appliedCoupons.reduce((sum, coupon) => sum + coupon.discountAmount, 0)
   const total = subtotal - totalDiscount + shipping
+
+  // Complimentary (free) products: shown as "+ worth" then "- same discount" in the
+  // summary. Display only – subtotal, coupons and total are NOT changed by this.
+  const {
+    getUnitPrice: getComplementaryUnitPrice,
+    totalValue: complementaryValue,
+    freebieCount: complementaryCount,
+  } = useComplementaryPrices(cartItems)
 
   const applyCoupon = async (codeOverride?: string) => {
     const entered = (codeOverride ?? couponCode).trim()
@@ -700,6 +710,8 @@ shippingAddress: {
                     ? item.complementaryItems.map((comp) => ({
                         id: comp.id,
                         name: comp.name,
+                        image: comp.image,
+                        originalPrice: getComplementaryUnitPrice(comp) || undefined,
                       }))
                     : undefined,
                 })),
@@ -1608,13 +1620,13 @@ shippingAddress: {
                             </span>
                             <span className="text-xs font-semibold text-green-700">Complimentary Products</span>
                           </div>
-                          <div className="space-y-1">
-                            {item.complementaryItems.map((freeItem, idx) => (
-                              <div key={`${item.id}-free-${idx}`} className="text-xs text-gray-700 pl-2">
-                                • {freeItem.name || `Free Product ${idx + 1}`}
-                              </div>
-                            ))}
-                          </div>
+                          <ComplementaryItemsList
+                            items={item.complementaryItems}
+                            parentQuantity={item.quantity}
+                            getUnitPrice={getComplementaryUnitPrice}
+                            keyPrefix={item.id}
+                            size="sm"
+                          />
                         </div>
                       )}
                     </div>
@@ -1734,6 +1746,42 @@ shippingAddress: {
                         </div>
                       </span>
                     </div>
+                    {complementaryValue > 0 && (
+                      <>
+                        <div className="flex items-center justify-between text-base md:text-lg">
+                          <span className="text-black font-medium">
+                            Complimentary Product{complementaryCount > 1 ? "s" : ""} ({complementaryCount})
+                          </span>
+                          <span className="text-black">
+                            <div className="flex items-center gap-1">
+                              <span>+</span>
+                              <IndianRupee className="w-4 h-4" />
+                              <span>
+                                {complementaryValue.toLocaleString("en-IN", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
+                            </div>
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-base md:text-lg">
+                          <span className="text-black font-medium">Complimentary Discount</span>
+                          <span className="text-green-600 font-semibold">
+                            <div className="flex items-center gap-1">
+                              <span>-</span>
+                              <IndianRupee className="w-4 h-4" />
+                              <span>
+                                {complementaryValue.toLocaleString("en-IN", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
+                            </div>
+                          </span>
+                        </div>
+                      </>
+                    )}
                     {appliedCoupons.length > 0 && (
                       <div className="flex items-center justify-between text-base md:text-lg">
                         <span className="text-black font-medium">Discount ({appliedCoupons.map((c) => c.code).join(", ")})</span>

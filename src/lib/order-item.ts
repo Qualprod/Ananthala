@@ -8,6 +8,38 @@ export interface OrderLineItemData {
   size?: string
   fabric?: string
   productColor?: string
+  complementaryItems?: OrderComplementaryItem[]
+}
+
+export interface OrderComplementaryItem {
+  productId?: string
+  name: string
+  image?: string
+  quantity?: number
+  /** Unit worth of the free product (display only) */
+  originalPrice?: number
+}
+
+/** Freebies saved on an order line (tolerates both order + cart shapes). */
+export function normalizeComplementaryItems(raw: unknown): OrderComplementaryItem[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((comp) => comp && typeof comp === "object")
+    .map((comp) => {
+      const row = comp as Record<string, unknown>
+      const qty = Number(row.quantity)
+      const id = row.productId ?? row.id
+      return {
+        productId: id != null && String(id).trim() ? String(id) : undefined,
+        name: typeof row.name === "string" && row.name.trim() ? row.name : "Free gift",
+        image: typeof row.image === "string" && row.image.trim() ? row.image : undefined,
+        quantity: Number.isFinite(qty) && qty > 0 ? qty : undefined,
+        originalPrice:
+          Number.isFinite(Number(row.originalPrice)) && Number(row.originalPrice) > 0
+            ? Number(row.originalPrice)
+            : undefined,
+      }
+    })
 }
 
 /** Cart line ids are often composite; product pages use the 24-char Mongo id when present. */
@@ -57,6 +89,7 @@ export function normalizeOrderLineItem(raw: unknown): OrderLineItemData & { id?:
     size: item.size != null ? String(item.size) : undefined,
     fabric: item.fabric != null ? String(item.fabric) : undefined,
     productColor: item.productColor != null ? String(item.productColor) : undefined,
+    complementaryItems: normalizeComplementaryItems(item.complementaryItems),
   }
 }
 

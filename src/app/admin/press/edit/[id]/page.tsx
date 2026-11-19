@@ -103,7 +103,7 @@ export default function EditPress() {
           router.push("/admin/press")
         }
       } catch (error) {
-        console.error("[v0] Error fetching press release:", error)
+        console.error("Error fetching press release:", error)
         toast({
           title: "Error",
           description: "Failed to load press release",
@@ -225,14 +225,14 @@ export default function EditPress() {
           })
 
           if (!uploadResponse.ok) {
-            console.log("[v0] Using compressed base64 image data")
+            console.log("Using compressed base64 image data")
             imageUrl = imagePreview
           } else {
             const uploadData = await uploadResponse.json()
             imageUrl = uploadData.url
           }
         } catch (uploadError) {
-          console.log("[v0] Upload service error, using base64:", uploadError)
+          console.log("Upload service error, using base64:", uploadError)
           imageUrl = imagePreview
         }
       }
@@ -264,7 +264,7 @@ export default function EditPress() {
         })
       }
     } catch (error) {
-      console.error("[v0] Error updating press release:", error)
+      console.error("Error updating press release:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to update press release",

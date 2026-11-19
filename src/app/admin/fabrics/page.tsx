@@ -38,7 +38,7 @@ export default function AdminFabricsPage() {
         setFabrics(data.fabrics || [])
       }
     } catch (error) {
-      console.error("[v0] Error fetching fabrics:", error)
+      console.error("Error fetching fabrics:", error)
       toast({
         title: "Error",
         description: "Failed to load fabrics",
@@ -112,7 +112,7 @@ export default function AdminFabricsPage() {
         })
       }
     } catch (error) {
-      console.error("[v0] Error adding fabric:", error)
+      console.error("Error adding fabric:", error)
       toast({
         title: "Error",
         description: "Failed to add fabric",
@@ -147,7 +147,7 @@ export default function AdminFabricsPage() {
         })
       }
     } catch (error) {
-      console.error("[v0] Error deleting fabric:", error)
+      console.error("Error deleting fabric:", error)
       toast({
         title: "Error",
         description: "Failed to delete fabric",

@@ -17,6 +17,7 @@ interface SaveCartRequest {
     fabric?: string
     productColor?: string
     productColorHex?: string
+    complementaryItems?: Array<{ id?: string; name?: string; image?: string | null; originalPrice?: number }>
   }>
   email?: string
   userId?: string
@@ -118,6 +119,22 @@ export async function POST(request: NextRequest) {
       fabric: item.fabric,
       productColor: item.productColor,
       productColorHex: item.productColorHex,
+      // Persist freebies – otherwise the 5s cart sync overwrites the local cart
+      // with this server copy and the free products disappear before checkout.
+      complementaryItems: Array.isArray(item.complementaryItems)
+        ? item.complementaryItems
+            .filter((comp) => comp && comp.id)
+            .map((comp) => ({
+              id: String(comp.id),
+              name: comp.name?.trim() || "Free gift",
+              image: typeof comp.image === "string" && comp.image.trim() ? comp.image : undefined,
+              price: 0,
+              originalPrice:
+                Number.isFinite(Number(comp.originalPrice)) && Number(comp.originalPrice) > 0
+                  ? Number(comp.originalPrice)
+                  : undefined,
+            }))
+        : [],
     }))
 
     // Logged-in users: update their active cart instead of creating a new document each save.

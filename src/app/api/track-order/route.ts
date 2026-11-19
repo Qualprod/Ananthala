@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/mongodb"
 import Order from "@/models/order"
+import { normalizeComplementaryItems } from "@/lib/order-item"
 import { NextRequest, NextResponse } from "next/server"
 
 export async function GET(request: NextRequest) {
@@ -39,6 +40,7 @@ export async function GET(request: NextRequest) {
             size: row.size != null ? String(row.size) : undefined,
             fabric: row.fabric != null ? String(row.fabric) : undefined,
             productColor: row.productColor != null ? String(row.productColor) : undefined,
+            complementaryItems: normalizeComplementaryItems(row.complementaryItems),
           }
         })
       : []

@@ -65,6 +65,21 @@ shippingAddress: {
         fabric: String,
         productColor: String,
         productColorHex: String,
+        // Free products (freebies) chosen with this line item
+        complementaryItems: {
+          type: [
+            {
+              productId: String,
+              name: String,
+              image: String,
+              quantity: { type: Number, default: 1 },
+              price: { type: Number, default: 0 },
+              // Unit worth of the free product (display only; fully discounted)
+              originalPrice: { type: Number, required: false },
+            },
+          ],
+          default: [],
+        },
       },
     ],
     subtotal: {
@@ -157,7 +172,11 @@ shippingAddress: {
       default: "razorpay",
     },
     razorpayOrderId: String,
-    razorpayPaymentId: String,
+    razorpayPaymentId: {
+      type: String,
+      sparse: true,
+      unique: true,
+    },
     razorpaySignature: String,
   },
   { timestamps: true },

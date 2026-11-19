@@ -39,7 +39,7 @@ export default function ReviewVideosPage() {
         setVideos(data.data)
       }
     } catch (error) {
-      console.error("[v0] Error fetching videos:", error)
+      console.error("Error fetching videos:", error)
     } finally {
       setLoading(false)
     }
@@ -68,7 +68,7 @@ export default function ReviewVideosPage() {
         setError(data.message || "Failed to delete video")
       }
     } catch (error) {
-      console.error("[v0] Error deleting video:", error)
+      console.error("Error deleting video:", error)
       setError("Failed to delete video. Please try again.")
     } finally {
       setDeleting(null)
@@ -95,7 +95,7 @@ export default function ReviewVideosPage() {
         setError(data.message || "Failed to update video")
       }
     } catch (error) {
-      console.error("[v0] Error updating video:", error)
+      console.error("Error updating video:", error)
       setError("Failed to update video. Please try again.")
     }
   }
@@ -130,7 +130,7 @@ export default function ReviewVideosPage() {
         }),
       ])
     } catch (error) {
-      console.error("[v0] Error updating order:", error)
+      console.error("Error updating order:", error)
       fetchVideos()
     }
   }
@@ -153,7 +153,7 @@ export default function ReviewVideosPage() {
         setError(data.message || "Failed to update video status")
       }
     } catch (error) {
-      console.error("[v0] Error toggling active status:", error)
+      console.error("Error toggling active status:", error)
       setError("Failed to update video status. Please try again.")
     }
   }

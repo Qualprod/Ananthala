@@ -13,9 +13,13 @@ interface ReviewVideo {
   isActive: boolean
 }
 
+// Keep the last fetched list for this browser session so returning to a page
+// (e.g. back from cart) doesn't show "Loading..." and refetch every time.
+let cachedActiveVideos: ReviewVideo[] | null = null
+
 export function CustomerTestimonialVideos() {
-  const [videos, setVideos] = useState<ReviewVideo[]>([])
-  const [loading, setLoading] = useState(true)
+  const [videos, setVideos] = useState<ReviewVideo[]>(() => cachedActiveVideos ?? [])
+  const [loading, setLoading] = useState(() => cachedActiveVideos === null)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [selectedVideo, setSelectedVideo] = useState<ReviewVideo | null>(null)
   const [autoPlayInterval, setAutoPlayInterval] = useState<NodeJS.Timeout | null>(null)
@@ -26,12 +30,13 @@ export function CustomerTestimonialVideos() {
   useEffect(() => {
     const fetchVideos = async () => {
       try {
-        setLoading(true)
+        if (cachedActiveVideos === null) setLoading(true)
         const response = await fetch('/api/admin/review-videos')
         const data = await response.json()
 
         if (data.success) {
           const activeVideos = data.data.filter((v: ReviewVideo) => v.isActive)
+          cachedActiveVideos = activeVideos
           setVideos(activeVideos)
         }
       } catch (error) {
@@ -126,6 +131,9 @@ export function CustomerTestimonialVideos() {
                 <div className="relative aspect-video bg-[#E5D5C5] flex items-center justify-center overflow-hidden">
                   <video
                     src={video.blobUrl}
+                    preload="metadata"
+                    muted
+                    playsInline
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                   {/* Play Button Overlay */}

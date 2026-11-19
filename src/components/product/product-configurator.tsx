@@ -12,6 +12,7 @@ import { fabricOptions } from "@/data/fabric"
 import { MagnifyImage } from "@/components/product/MagnifyImage"
 import { ProductImageViewerModal } from "@/components/product/product-image-viewer-modal"
 import ComplementaryProductsModal from "@/components/product/complementary-products-modal"
+import { getComplementaryUnitPrice } from "@/lib/complementary"
 
 interface ApiFabric {
   id: string
@@ -313,6 +314,8 @@ export function ProductConfigurator({
             id: res.product._id,
             name: res.product.productTitle,
             image: res.product.primaryImage || res.product.imageUrls?.[0] || null,
+            // Worth of the freebie (display only – shown then fully discounted at checkout)
+            originalPrice: getComplementaryUnitPrice(res.product) || undefined,
           }))
       } catch (error) {
         console.error("[v0] Error fetching complementary product details:", error)

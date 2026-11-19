@@ -52,6 +52,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       String(item.price),
     ].join("|")
 
+  // Union of free products (by id) so merging two identical lines never loses a freebie
+  const mergeComplementaryItems = (
+    a?: CartItem["complementaryItems"],
+    b?: CartItem["complementaryItems"],
+  ): CartItem["complementaryItems"] => {
+    const byId = new Map<string, NonNullable<CartItem["complementaryItems"]>[number]>()
+    ;[...(a || []), ...(b || [])].forEach((comp) => {
+      if (!comp || !comp.id) return
+      const key = String(comp.id)
+      if (!byId.has(key)) byId.set(key, comp)
+    })
+    return byId.size > 0 ? Array.from(byId.values()) : undefined
+  }
+
   const mergeDuplicateCartItems = (items: CartItem[]) => {
     const merged = new Map<string, CartItem>()
 
@@ -62,6 +76,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       if (existing) {
         existing.quantity += normalizedItem.quantity
+        existing.complementaryItems = mergeComplementaryItems(
+          existing.complementaryItems,
+          normalizedItem.complementaryItems,
+        )
         return
       }
 
@@ -301,7 +319,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       )
       if (existingItemIndex >= 0) {
         const updatedItems = [...prevItems]
-        updatedItems[existingItemIndex].quantity += normalizedItem.quantity
+        updatedItems[existingItemIndex] = {
+          ...updatedItems[existingItemIndex],
+          quantity: updatedItems[existingItemIndex].quantity + normalizedItem.quantity,
+          complementaryItems: mergeComplementaryItems(
+            updatedItems[existingItemIndex].complementaryItems,
+            normalizedItem.complementaryItems,
+          ),
+        }
         return mergeDuplicateCartItems(updatedItems)
       }
       return mergeDuplicateCartItems([...prevItems, normalizedItem])

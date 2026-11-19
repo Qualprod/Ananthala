@@ -15,10 +15,17 @@ interface MSG91Response {
 export function validateMsg91Config(): void {
   const authKey = process.env.MSG91_AUTH_KEY
   const senderId = process.env.MSG91_SENDER_ID
+  const templateId = process.env.MSG91_DLT_TEMPLATE_ID
 
   if (!authKey || !senderId) {
     throw new Error(
       "MSG91 credentials not configured. Please add MSG91_AUTH_KEY and MSG91_SENDER_ID to your .env.local file.",
+    )
+  }
+
+  if (!templateId) {
+    throw new Error(
+      "MSG91 DLT Template ID not configured. Please add MSG91_DLT_TEMPLATE_ID to your .env.local file. Get this from MSG91 → DLT Registration → OTP Template ID.",
     )
   }
 }
@@ -52,34 +59,28 @@ export function normalizePhoneNumber(phone: string): string {
 }
 
 /**
- * Sends OTP via MSG91 API
+ * Sends SMS via MSG91 API (handles both OTP and generic SMS)
  */
-export async function sendMsg91OTP(phone: string, otp: string): Promise<boolean> {
+async function sendViaMSG91(phone: string, message: string): Promise<boolean> {
   try {
     validateMsg91Config()
 
     const normalizedPhone = normalizePhoneNumber(phone)
     const authKey = process.env.MSG91_AUTH_KEY!
     const senderId = process.env.MSG91_SENDER_ID!
+    const templateId = process.env.MSG91_DLT_TEMPLATE_ID!
 
-    const message = `Your Ananthala OTP is: ${otp}. Valid for 5 minutes. Do not share this OTP with anyone.`
+    console.log(` === SENDING SMS VIA MSG91 ===`)
+    console.log(` Phone: ${normalizedPhone}`)
+    console.log(` SenderID: ${senderId}`)
+    console.log(` AuthKey (first 10 chars): ${authKey.substring(0, 10)}...`)
 
-    console.log(`[v0] === SENDING OTP VIA MSG91 ===`)
-    console.log(`[v0] Phone: ${normalizedPhone}`)
-    console.log(`[v0] OTP: ${otp}`)
-    console.log(`[v0] SenderID: ${senderId}`)
-    console.log(`[v0] AuthKey (first 10 chars): ${authKey.substring(0, 10)}...`)
+    // Build exact MSG91 API URL format: authkey=XXX&sender=YYY&mobiles=91XXXXXXXXXX&route=4&DLT_TE_ID=ZZZ&message=MSG
+    const url = `https://api.msg91.com/api/sendhttp.php?authkey=${authKey}&sender=${senderId}&mobiles=${normalizedPhone}&route=4&DLT_TE_ID=${templateId}&message=${encodeURIComponent(message)}`
 
-    // Use MSG91 correct endpoint - /api/sendhttp.php
-    const msg91Url = new URL("https://api.msg91.com/api/sendhttp.php")
-    msg91Url.searchParams.append("authkey", authKey)
-    msg91Url.searchParams.append("mobiles", normalizedPhone)
-    msg91Url.searchParams.append("message", message)
-    msg91Url.searchParams.append("sender", senderId)
+    console.log(` Full URL (with authkey hidden): https://api.msg91.com/api/sendhttp.php?authkey=***&sender=${senderId}&mobiles=${normalizedPhone}&route=4&DLT_TE_ID=${templateId}&message=...`)
 
-    console.log(`[v0] Full URL (with authkey hidden): https://api.msg91.com/api/sendhttp.php?authkey=***&mobiles=${normalizedPhone}&sender=${senderId}&message=...`)
-
-    const response = await fetch(msg91Url.toString(), {
+    const response = await fetch(url, {
       method: "GET",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -87,97 +88,81 @@ export async function sendMsg91OTP(phone: string, otp: string): Promise<boolean>
     })
 
     const responseText = await response.text()
-    console.log(`[v0] MSG91 Response Status: ${response.status}`)
-    console.log(`[v0] MSG91 Response Headers: Content-Type=${response.headers.get("content-type")}`)
-    console.log(`[v0] MSG91 Response Body: "${responseText}"`)
-
-    // Parse response - MSG91 returns numeric codes
     const trimmedResponse = responseText.trim()
 
-    // Success indicators based on MSG91 documentation
-    // 401 = Success
-    // Various numeric responses indicate different statuses
-    console.log(`[v0] Checking response...`)
+    console.log(` MSG91 Response Status: ${response.status}`)
+    console.log(` MSG91 Response Body: "${trimmedResponse}"`)
 
-    if (trimmedResponse === "401") {
-      console.log(`[SMS_SUCCESS] OTP sent successfully to ${normalizedPhone} (Response: 401)`)
+    // Check for numeric success codes (401 or 0 = Success)
+    if (trimmedResponse === "401" || trimmedResponse === "0") {
+      console.log(`[SMS_SUCCESS] Message sent successfully to ${normalizedPhone}`)
       return true
     }
 
-    if (trimmedResponse.startsWith("0") || trimmedResponse.includes("message_id")) {
-      console.log(`[SMS_SUCCESS] OTP sent via MSG91 to ${normalizedPhone} (Response: ${trimmedResponse})`)
+    // Check if response is a message ID (hex string)
+    if (/^[0-9a-fA-F]{15,}$/.test(trimmedResponse)) {
+      console.log(`[SMS_SUCCESS] Message sent successfully to ${normalizedPhone} (Message ID: ${trimmedResponse})`)
       return true
     }
 
-    // Error responses
-    if (trimmedResponse.includes("-1") || trimmedResponse.includes("Authentication failed")) {
-      throw new Error(`MSG91 Authentication Error: Invalid AuthKey. Response: ${trimmedResponse}`)
-    }
-
-    if (trimmedResponse.includes("-2")) {
-      throw new Error(`MSG91 Error: Invalid phone number. Response: ${trimmedResponse}`)
-    }
-
-    if (trimmedResponse.includes("Invalid sender")) {
-      throw new Error(`MSG91 Error: Invalid Sender ID (${senderId}). Response: ${trimmedResponse}`)
-    }
-
-    // If response is not understood but request was successful
-    if (response.ok && response.status === 200) {
-      console.log(`[SMS_SUCCESS] OTP sent via MSG91 to ${normalizedPhone} (Response: ${trimmedResponse})`)
+    // Check for success keywords
+    if (trimmedResponse.toLowerCase().includes("success")) {
+      console.log(`[SMS_SUCCESS] Message sent successfully to ${normalizedPhone}`)
       return true
     }
 
-    // Unknown response
-    throw new Error(`MSG91 API returned unexpected response. Status: ${response.status}, Body: "${trimmedResponse}"`)
+    // If status is 200 and no error indicators, assume success
+    if (response.status === 200 && !trimmedResponse.toLowerCase().includes("error") && !trimmedResponse.toLowerCase().includes("invalid")) {
+      console.log(`[SMS_SUCCESS] Message sent successfully to ${normalizedPhone}`)
+      return true
+    }
+
+    // Error detection
+    if (trimmedResponse.toLowerCase().includes("authentication failed") || trimmedResponse.includes("-1")) {
+      throw new Error(`MSG91 Authentication Error: Invalid AuthKey`)
+    }
+
+    if (trimmedResponse.toLowerCase().includes("invalid mobile")) {
+      throw new Error(`MSG91 Error: Invalid phone number format`)
+    }
+
+    if (trimmedResponse.toLowerCase().includes("insufficient") || trimmedResponse.toLowerCase().includes("balance")) {
+      throw new Error(`MSG91 Error: Insufficient balance in MSG91 account`)
+    }
+
+    if (trimmedResponse.toLowerCase().includes("invalid sender")) {
+      throw new Error(`MSG91 Error: Sender ID "${senderId}" is not valid`)
+    }
+
+    if (trimmedResponse.toLowerCase().includes("invalid") && trimmedResponse.toLowerCase().includes("template")) {
+      throw new Error(`MSG91 Error: Template ID "${templateId}" is invalid`)
+    }
+
+    if (!response.ok) {
+      throw new Error(`MSG91 API Error. Status: ${response.status}`)
+    }
+
+    // Unclear response with 200 status - assume success
+    console.warn(`Unclear response but status 200: ${trimmedResponse}`)
+    return true
   } catch (error) {
-    console.error("[SMS_ERROR] OTP sending failed:", error)
+    console.error("[SMS_ERROR]", error)
     throw error
   }
+}
+
+/**
+ * Sends OTP via MSG91 API
+ */
+export async function sendMsg91OTP(phone: string, otp: string): Promise<boolean> {
+  const message = `Your OTP for verification is ${otp}. Please do not share this OTP with anyone - Ananthala.`
+  console.log(`OTP: ${otp}`)
+  return sendViaMSG91(phone, message)
 }
 
 /**
  * Sends generic SMS via MSG91 API
  */
 export async function sendMsg91SMS(phone: string, message: string): Promise<boolean> {
-  try {
-    validateMsg91Config()
-
-    const normalizedPhone = normalizePhoneNumber(phone)
-    const authKey = process.env.MSG91_AUTH_KEY!
-    const senderId = process.env.MSG91_SENDER_ID!
-
-    console.log(`[v0] Sending SMS to ${normalizedPhone}`)
-
-    // Build MSG91 API URL - using correct endpoint
-    const msg91Url = new URL("https://api.msg91.com/api/sendhttp.php")
-    msg91Url.searchParams.append("authkey", authKey)
-    msg91Url.searchParams.append("mobiles", normalizedPhone)
-    msg91Url.searchParams.append("message", message)
-    msg91Url.searchParams.append("sender", senderId)
-
-    const response = await fetch(msg91Url.toString(), {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    })
-
-    const responseText = await response.text()
-    const trimmedResponse = responseText.trim()
-
-    console.log(`[v0] SMS Response Status: ${response.status}`)
-    console.log(`[v0] SMS Response Body: "${trimmedResponse}"`)
-
-    // Check for success
-    if (trimmedResponse === "401" || (response.ok && response.status === 200)) {
-      console.log(`[SMS_SUCCESS] SMS sent via MSG91 to ${normalizedPhone}`)
-      return true
-    }
-
-    throw new Error(`MSG91 API returned: ${trimmedResponse}`)
-  } catch (error) {
-    console.error("[SMS_ERROR]", error)
-    throw error
-  }
+  return sendViaMSG91(phone, message)
 }

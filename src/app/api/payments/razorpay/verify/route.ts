@@ -6,7 +6,10 @@ import { verifyToken } from "@/lib/jwt"
 import connectDB from "@/lib/mongodb"
 import Order from "@/models/order"
 import Coupon from "@/models/Coupons"
+import Product from "@/models/Product"
+import { getComplementaryUnitPrice, toComplementaryPrice } from "@/lib/complementary"
 import { sendOrderConfirmationEmail } from "@/lib/email-service"
+import { sendOrderConfirmationWhatsApp } from "@/lib/whatsapp-service"
 import { withCountryCode } from "@/lib/phone"
 
 export const runtime = "nodejs"
@@ -23,6 +26,7 @@ interface CartItemPayload {
   fabric?: string
   productColor?: string
   productColorHex?: string
+  complementaryItems?: Array<{ id?: string; name?: string; image?: string; originalPrice?: number }>
 }
 
 const buildFullAddress = (address?: {
@@ -122,6 +126,13 @@ const {
     // Convert userId string to MongoDB ObjectId
     const customerId = new mongoose.Types.ObjectId(decoded.userId)
 
+       // Razorpay can retry the verification request after a successful payment.
+    // Reuse the existing order so confirmation messages are sent only once.
+    const existingOrder = await Order.findOne({ razorpayPaymentId: razorpay_payment_id }).select("orderId")
+    if (existingOrder) {
+      return NextResponse.json({ success: true, orderId: existingOrder.orderId, duplicate: true }, { status: 200 })
+    }
+
     const orderId = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`
     const orderItems = Array.isArray(items)
       ? (items as CartItemPayload[]).map((item) => {
@@ -150,9 +161,53 @@ const {
           fabric: item.fabric,
           productColor: item.productColor,
           productColorHex: item.productColorHex,
+          // Keep freebies with the order line (always free, same qty as the parent line)
+          complementaryItems: Array.isArray(item.complementaryItems)
+            ? item.complementaryItems
+                .filter((comp) => comp && (comp.id || comp.name))
+                .map((comp) => ({
+                  productId: comp.id ? String(comp.id) : undefined,
+                  name: comp.name?.trim() || "Free gift",
+                  image: typeof comp.image === "string" && comp.image.trim() ? comp.image.trim() : undefined,
+                  quantity: Number(item.quantity) || 1,
+                  price: 0,
+                  originalPrice: toComplementaryPrice(comp.originalPrice),
+                }))
+            : [],
         }
         })
       : []
+
+    // Freebie "worth" (display only) – take it from the product in DB when possible
+    // instead of trusting the browser value. Never affects totals.
+    const freebieIds = Array.from(
+      new Set(
+        orderItems
+          .flatMap((row) => row.complementaryItems.map((comp) => comp.productId))
+          .filter((id): id is string => !!id && mongoose.Types.ObjectId.isValid(id)),
+      ),
+    )
+    if (freebieIds.length > 0) {
+      try {
+        const freebieProducts = await Product.find(
+          { _id: { $in: freebieIds } },
+          { "variants.price": 1, hamperPrice: 1 },
+        ).lean()
+        const priceById = new Map<string, number>()
+        freebieProducts.forEach((p: any) => {
+          const unit = getComplementaryUnitPrice(p)
+          if (unit > 0) priceById.set(String(p._id), unit)
+        })
+        orderItems.forEach((row) =>
+          row.complementaryItems.forEach((comp) => {
+            const dbPrice = comp.productId ? priceById.get(comp.productId) : undefined
+            if (dbPrice !== undefined) comp.originalPrice = dbPrice
+          }),
+        )
+      } catch (freebieErr) {
+        console.error("[verify] Could not resolve complimentary product prices:", freebieErr)
+      }
+    }
 
     const lineSubtotal = orderItems.reduce(
       (sum, row) => sum + Number(row.price || 0) * Number(row.quantity || 0),
@@ -304,10 +359,34 @@ shippingAddress: {
       )
       if (!updated) {
         console.warn(
-          `[v0] Coupon increment failed for code ${couponCodes[0]} after order ${order.orderId}`,
+          ` Coupon increment failed for code ${couponCodes[0]} after order ${order.orderId}`,
         )
       }
     }
+
+
+
+
+// Send WhatsApp confirmation from the server-side payment verification flow.
+    // This is the authoritative order-creation path in production; the separate
+    // email confirmation route is only used for authenticated resends.
+    try {
+      const whatsappResult = await sendOrderConfirmationWhatsApp({
+        phone: order.customerPhone,
+        customerName: order.customerName,
+        orderId: order.orderId,
+        totalAmount: order.totalAmount,
+      })
+      console.log(`[v0] WhatsApp order confirmation ${whatsappResult.ok ? "accepted" : "failed"} for order ${order.orderId}`,
+        whatsappResult.ok
+          ? { messageId: whatsappResult.messageId }
+          : { reason: whatsappResult.reason, statusCode: whatsappResult.status },
+      )
+    } catch (whatsappError) {
+      console.error(`[v0] Error sending WhatsApp order confirmation: ${whatsappError}`)
+      // Don't fail the paid order if WhatsApp delivery fails.
+    }
+
 
     // Send order confirmation email
     try {
@@ -323,6 +402,12 @@ shippingAddress: {
         shippingAddress: order.shippingAddress,
       })
       console.log(`[v0] Order confirmation email ${emailSent ? "sent" : "failed to send"} for order ${order.orderId}`)
+      await sendOrderConfirmationWhatsApp({
+        phone: order.customerPhone,
+        customerName: order.customerName,
+        orderId: order.orderId,
+        totalAmount: order.totalAmount,
+      })
     } catch (emailError) {
       console.error(`[v0] Error sending order confirmation email: ${emailError}`)
       // Don't fail the order creation if email fails - it's not critical

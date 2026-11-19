@@ -8,6 +8,8 @@ import { Footer } from "@/components/layout/footer"
 import Image from "next/image"
 import { IndianRupee, Trash2, Plus, Minus, ShoppingCart, ChevronRight } from "lucide-react"
 import { useCart } from "@/contexts/cart-context"
+import { ComplementaryItemsList } from "@/components/cart/complementary-items-list"
+import { useComplementaryPrices } from "@/hooks/use-complementary-prices"
 
 export default function CartPage() {
   const router = useRouter()
@@ -17,6 +19,8 @@ export default function CartPage() {
     (sum, item) => sum + item.price * item.quantity,
     0
   )
+
+  const { getUnitPrice: getComplementaryUnitPrice } = useComplementaryPrices(cartItems)
 
   const handleCheckout = () => {
     router.push("/checkout")
@@ -237,14 +241,12 @@ export default function CartPage() {
                             </span>
                             <span className="text-sm font-bold text-green-800">Complimentary Products Included</span>
                           </div>
-                          <div className="space-y-2">
-                            {item.complementaryItems.map((freeItem, idx) => (
-                              <div key={`${item.id}-free-${idx}`} className="text-sm text-gray-700 pl-1 flex items-center">
-                                <span className="text-green-600 mr-2">✓</span>
-                                {freeItem.name || `Free Product ${idx + 1}`}
-                              </div>
-                            ))}
-                          </div>
+                          <ComplementaryItemsList
+                            items={item.complementaryItems}
+                            parentQuantity={item.quantity}
+                            getUnitPrice={getComplementaryUnitPrice}
+                            keyPrefix={item.id}
+                          />
                         </div>
                       )}
                     </div>

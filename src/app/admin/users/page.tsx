@@ -40,7 +40,7 @@ export default function UserManagementPage() {
       if (data.success) {
         setUsers(data.users)
         setCurrentPage(1)
-        console.log("[v0] Loaded users:", data.users.length)
+        console.log("Loaded users:", data.users.length)
       } else {
         toast({
           title: "Error",

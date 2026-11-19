@@ -84,10 +84,10 @@ export default function ProductManagementPage() {
 
       if (data.success) {
         setProducts(data.products)
-        console.log("[v0] Fetched", data.products.length, "products")
+        console.log("Fetched", data.products.length, "products")
       }
     } catch (error) {
-      console.error("[v0] Error fetching products:", error)
+      console.error("Error fetching products:", error)
     } finally {
       setIsLoading(false)
       setIsRefreshing(false)
@@ -108,7 +108,7 @@ export default function ProductManagementPage() {
     }
 
     try {
-      console.log("[v0] Deleting product:", productId)
+      console.log("Deleting product:", productId)
 
       const response = await fetch(`/api/products/${productId}`, {
         method: "DELETE",
@@ -116,18 +116,18 @@ export default function ProductManagementPage() {
 
       const data = await response.json()
 
-      console.log("[v0] Delete response:", data)
+      console.log("Delete response:", data)
 
       if (data.success) {
         setProducts((prev) => prev.filter((p) => p._id !== productId))
-        console.log("[v0] Product deleted successfully from UI")
+        console.log("Product deleted successfully from UI")
         alert("Product deleted successfully!")
       } else {
-        console.error("[v0] Failed to delete product:", data.message)
+        console.error("Failed to delete product:", data.message)
         alert(data.message || "Failed to delete product")
       }
     } catch (error) {
-      console.error("[v0] Error deleting product:", error)
+      console.error("Error deleting product:", error)
       alert("Failed to delete product. Please try again.")
     }
   }
@@ -167,7 +167,7 @@ export default function ProductManagementPage() {
         alert(data.message || "Failed to update complementary products")
       }
     } catch (error) {
-      console.error("[v0] Error saving complementary products:", error)
+      console.error("Error saving complementary products:", error)
       alert("Failed to save complementary products")
     }
   }

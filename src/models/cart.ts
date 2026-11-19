@@ -19,6 +19,11 @@ const complementaryItemSchema = new mongoose.Schema(
       default: 0,
       description: "Should always be 0 for free items",
     },
+    originalPrice: {
+      type: Number,
+      required: false,
+      description: "Actual price (worth) of the free product – display only",
+    },
   },
   { _id: true }
 )

@@ -165,6 +165,7 @@ export function FabricSelector({
             {showAddOption && <div className="border-t border-[#D9CFC7] my-1" />}
             {showAddOption && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
@@ -180,6 +181,7 @@ export function FabricSelector({
         </Select>
         {showAddOption && (
           <Button
+            type="button"
             onClick={() => setIsAddDialogOpen(true)}
             size="icon"
             className="h-10 w-10 sm:h-12 sm:w-12 bg-[#8B5A3C] hover:bg-[#6D4530] flex-shrink-0"
@@ -192,7 +194,12 @@ export function FabricSelector({
 
       {/* Add Fabric Dialog - Properly Responsive */}
       <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-        <DialogContent className="w-[95vw] max-w-md mx-auto p-0 gap-0 rounded-lg border border-[#D9CFC7] bg-white shadow-lg">
+        <DialogContent
+          className="w-[95vw] max-w-md mx-auto p-0 gap-0 rounded-lg border border-[#D9CFC7] bg-white shadow-lg"
+          // Don't let Radix move focus back on close – that focus jump scrolls the
+          // parent "Add/Edit Product" modal away from the variant being edited.
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[#D9CFC7] px-4 sm:px-6 py-3 sm:py-4">
             <DialogTitle className="text-base sm:text-lg font-semibold text-[#6D4530]">
@@ -269,6 +276,7 @@ export function FabricSelector({
           {/* Footer */}
           <div className="flex gap-2 px-4 sm:px-6 py-3 sm:py-4 border-t border-[#D9CFC7] bg-gray-50">
             <Button
+              type="button"
               onClick={() => setIsAddDialogOpen(false)}
               disabled={isSubmitting}
               variant="outline"
@@ -277,6 +285,7 @@ export function FabricSelector({
               Cancel
             </Button>
             <Button
+              type="button"
               onClick={handleAddFabric}
               disabled={isSubmitting || !newFabricName.trim() || !newFabricId.trim()}
               className="flex-1 h-9 sm:h-10 bg-[#8B5A3C] hover:bg-[#6D4530] text-white font-medium text-sm sm:text-base"

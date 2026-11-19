@@ -81,7 +81,7 @@ export default function AdminCouponManagementPage() {
 
       const data = await response.json()
       if (data.success) {
-        console.log("[v0] Received coupons:", data.coupons.length)
+        console.log("Received coupons:", data.coupons.length)
         const mappedCoupons = data.coupons.map((coupon: any) => {
           const mapped = {
             id: coupon._id,
@@ -97,7 +97,7 @@ export default function AdminCouponManagementPage() {
             agents: coupon.agents || [],
             agentNames: coupon.agentNames || [],
           }
-          console.log(`[v0] Coupon ${coupon.code} - agentNames:`, mapped.agentNames)
+          console.log(`Coupon ${coupon.code} - agentNames:`, mapped.agentNames)
           return mapped
         })
         setCoupons(mappedCoupons)

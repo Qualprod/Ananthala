@@ -79,7 +79,7 @@ export default function HomepageCardsPage() {
         setEditedTaglines(initialTaglines)
       }
     } catch (error) {
-      console.error("[v0] Error fetching homepage cards:", error)
+      console.error("Error fetching homepage cards:", error)
     } finally {
       setLoading(false)
     }
@@ -129,7 +129,7 @@ export default function HomepageCardsPage() {
         setError(data.message || "Failed to update background")
       }
     } catch (error: any) {
-      console.error("[v0] Error updating homepage card background:", error)
+      console.error("Error updating homepage card background:", error)
       setError(error.message || "Failed to update background. Please try again.")
     } finally {
       setUploadingCardId(null)
@@ -164,7 +164,7 @@ export default function HomepageCardsPage() {
         setError(data.message || "Failed to update card text")
       }
     } catch (saveError: any) {
-      console.error("[v0] Error updating homepage card text:", saveError)
+      console.error("Error updating homepage card text:", saveError)
       setError(saveError.message || "Failed to update card text. Please try again.")
     } finally {
       setSavingTextCardId(null)

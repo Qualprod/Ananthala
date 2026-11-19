@@ -32,24 +32,78 @@ interface CategoryProductsGridProps {
   collection: string
 }
 
+// ---- Listing cache (stale-while-revalidate) ----
+// Going back from the cart re-mounts the Bliss/Grace page. Without a cache the grid
+// showed the skeleton and re-downloaded every product each time. We keep the last
+// result in memory (+ sessionStorage so a full reload/back also benefits), render it
+// instantly, and refresh quietly in the background.
+const PRODUCTS_CACHE_PREFIX = "ananthala_category_products:"
+const PRODUCTS_CACHE_TTL_MS = 5 * 60 * 1000
+const productsMemoryCache = new Map<string, { products: ApiProduct[]; savedAt: number }>()
+
+const getProductsApiUrl = (collection: string) => {
+  // If collection is "joy", "bliss", or "grace", filter by category
+  const normalizedCollection = collection.toLowerCase()
+  const isCategoryCollection = ["joy", "bliss", "grace"].includes(normalizedCollection)
+  return isCategoryCollection
+    ? `/api/products?category=${normalizedCollection}&status=visible&view=listing`
+    : "/api/products?status=visible&view=listing"
+}
+
+const readCachedProducts = (apiUrl: string): ApiProduct[] | null => {
+  const fromMemory = productsMemoryCache.get(apiUrl)
+  if (fromMemory && Date.now() - fromMemory.savedAt < PRODUCTS_CACHE_TTL_MS) {
+    return fromMemory.products
+  }
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.sessionStorage.getItem(PRODUCTS_CACHE_PREFIX + apiUrl)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { products?: ApiProduct[]; savedAt?: number }
+    if (!Array.isArray(parsed?.products) || typeof parsed.savedAt !== "number") return null
+    if (Date.now() - parsed.savedAt >= PRODUCTS_CACHE_TTL_MS) return null
+    productsMemoryCache.set(apiUrl, { products: parsed.products, savedAt: parsed.savedAt })
+    return parsed.products
+  } catch {
+    return null
+  }
+}
+
+const writeCachedProducts = (apiUrl: string, products: ApiProduct[]) => {
+  const entry = { products, savedAt: Date.now() }
+  productsMemoryCache.set(apiUrl, entry)
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.setItem(PRODUCTS_CACHE_PREFIX + apiUrl, JSON.stringify(entry))
+  } catch {
+    /* storage full / disabled – memory cache still works */
+  }
+}
+
 export function CategoryProductsGrid({ collection }: CategoryProductsGridProps) {
-  const [products, setProducts] = useState<ApiProduct[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [products, setProducts] = useState<ApiProduct[]>(
+    () => productsMemoryCache.get(getProductsApiUrl(collection))?.products ?? [],
+  )
+  const [isLoading, setIsLoading] = useState(
+    () => !productsMemoryCache.has(getProductsApiUrl(collection)),
+  )
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let isMounted = true
+    const apiUrl = getProductsApiUrl(collection)
+    const cachedProducts = readCachedProducts(apiUrl)
+
+    if (cachedProducts) {
+      // Show cached products immediately – no skeleton when coming back from cart
+      setProducts(cachedProducts)
+      setIsLoading(false)
+    }
 
     const fetchProducts = async () => {
       try {
-        setIsLoading(true)
+        if (!cachedProducts) setIsLoading(true)
         setError(null)
-        // If collection is "joy", "bliss", or "grace", filter by category
-        const normalizedCollection = collection.toLowerCase()
-        const isCategoryCollection = ["joy", "bliss", "grace"].includes(normalizedCollection)
-        const apiUrl = isCategoryCollection
-          ? `/api/products?category=${normalizedCollection}&status=visible`
-          : "/api/products?status=visible"
 
         const response = await fetch(apiUrl)
         const data = await response.json()
@@ -58,11 +112,15 @@ export function CategoryProductsGrid({ collection }: CategoryProductsGridProps) 
           throw new Error(data?.message || "Failed to fetch products")
         }
 
+        const nextProducts: ApiProduct[] = Array.isArray(data.products) ? data.products : []
+        writeCachedProducts(apiUrl, nextProducts)
+
         if (isMounted) {
-          setProducts(Array.isArray(data.products) ? data.products : [])
+          setProducts(nextProducts)
         }
       } catch (fetchError: any) {
-        if (isMounted) {
+        // If we already have cached products on screen, keep them instead of an error
+        if (isMounted && !cachedProducts) {
           setError(fetchError.message || "Failed to fetch products")
         }
       } finally {
@@ -182,6 +240,8 @@ export function CategoryProductsGrid({ collection }: CategoryProductsGridProps) 
                   alt={product.productTitle}
                   fill
                   className="object-cover"
+                  sizes="(max-width: 640px) 100vw, 300px"
+                  loading="lazy"
                   unoptimized
                 />
               </div>

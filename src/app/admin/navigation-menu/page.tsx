@@ -30,7 +30,7 @@ export default function NavigationMenuPage() {
         setError(data.message || "Failed to load navigation menu")
       }
     } catch (fetchError: any) {
-      console.error("[v0] Error fetching admin navigation menu:", fetchError)
+      console.error("Error fetching admin navigation menu:", fetchError)
       setError(fetchError.message || "Failed to load navigation menu")
     } finally {
       setLoading(false)
@@ -65,7 +65,7 @@ export default function NavigationMenuPage() {
         setError(data.message || "Failed to save navigation menu")
       }
     } catch (saveError: any) {
-      console.error("[v0] Error saving admin navigation menu:", saveError)
+      console.error("Error saving admin navigation menu:", saveError)
       setError(saveError.message || "Failed to save navigation menu")
     } finally {
       setSaving(false)

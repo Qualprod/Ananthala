@@ -5,11 +5,15 @@ import { Button } from "@/components/ui/button"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { ComplementaryItemsList } from "@/components/cart/complementary-items-list"
+import { useComplementaryPrices } from "@/hooks/use-complementary-prices"
 
 export interface ComplementaryItem {
   id: string
   name?: string
   image?: string
+  /** Unit price ("worth") of the free product – display only, always discounted 100% */
+  originalPrice?: number
 }
 
 export interface CartItem {
@@ -36,6 +40,7 @@ interface CartDrawerProps {
 export function CartDrawer({ isOpen, onClose, cartItems = [] }: CartDrawerProps) {
   const router = useRouter()
   const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const { getUnitPrice: getComplementaryUnitPrice } = useComplementaryPrices(cartItems)
   const getProductHref = (item: CartItem) => {
     const explicitProductId = item.productId?.trim()
     if (explicitProductId) return `/product/${explicitProductId}`
@@ -184,11 +189,13 @@ export function CartDrawer({ isOpen, onClose, cartItems = [] }: CartDrawerProps)
                           <span className="text-xs font-semibold text-green-700 bg-green-50 px-2 py-1 rounded">FREE</span>
                           <span className="text-xs text-gray-600">Complimentary Products</span>
                         </div>
-                        {item.complementaryItems.map((freeItem, idx) => (
-                          <div key={`${item.id}-free-${idx}`} className="text-xs text-gray-700">
-                            • {freeItem.name || `Free Product ${idx + 1}`}
-                          </div>
-                        ))}
+                        <ComplementaryItemsList
+                          items={item.complementaryItems}
+                          parentQuantity={item.quantity}
+                          getUnitPrice={getComplementaryUnitPrice}
+                          keyPrefix={item.id}
+                          size="sm"
+                        />
                       </div>
                     )}
                   </div>

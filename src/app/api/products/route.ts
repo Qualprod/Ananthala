@@ -670,6 +670,8 @@ export async function GET(request: Request) {
     const sellerEmail = searchParams.get("sellerEmail")
     const status = searchParams.get("status")
     const includeVariantImages = searchParams.get("includeVariantImages") === "true"
+    // view=listing → only the fields a product card needs (used by category pages)
+    const isListingView = searchParams.get("view") === "listing"
 
     await connectDB()
 
@@ -685,7 +687,23 @@ export async function GET(request: Request) {
       query.status = status
     }
 
-    const projection = includeVariantImages
+    const projection = isListingView
+      ? {
+          productType: 1,
+          productTitle: 1,
+          category: 1,
+          subCategory: 1,
+          primaryImage: 1,
+          imageUrls: 1,
+          "variants.price": 1,
+          hamperPrice: 1,
+          status: 1,
+          productRole: 1,
+          displayOrder: 1,
+          createdAt: 1,
+          "colorOptions.imageUrls": 1,
+        }
+      : includeVariantImages
       ? {}
       : {
           detailSections: 0,

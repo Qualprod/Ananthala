@@ -188,14 +188,14 @@ export default function CreatePress() {
 
           if (!uploadResponse.ok) {
             // If upload fails, use compressed base64
-            console.log("[v0] Using compressed base64 image data")
+            console.log("Using compressed base64 image data")
             imageUrl = imagePreview
           } else {
             const uploadData = await uploadResponse.json()
             imageUrl = uploadData.url
           }
         } catch (uploadError) {
-          console.log("[v0] Upload service error, using base64:", uploadError)
+          console.log("Upload service error, using base64:", uploadError)
           imageUrl = imagePreview
         }
       }
@@ -227,7 +227,7 @@ export default function CreatePress() {
         })
       }
     } catch (error) {
-      console.error("[v0] Error creating press release:", error)
+      console.error("Error creating press release:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to create press release",
