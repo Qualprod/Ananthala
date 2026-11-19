@@ -129,13 +129,8 @@ export function CustomerTestimonialVideos() {
               >
                 {/* Video Thumbnail */}
                 <div className="relative aspect-video bg-[#E5D5C5] flex items-center justify-center overflow-hidden">
-                  {/* Thumbnail only: load metadata + first frame instead of the whole video file */}
                   <video
-<<<<<<< HEAD
                     src={video.blobUrl}
-=======
-                    src={video.blobUrl ? `${video.blobUrl}#t=0.1` : undefined}
->>>>>>> 1aa1f884e53adffdb063052858fafee4ecf6a12e
                     preload="metadata"
                     muted
                     playsInline

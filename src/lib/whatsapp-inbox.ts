@@ -609,13 +609,7 @@ export async function listApprovedTemplates(force = false): Promise<{ ok: true; 
   return { ok: true, templates }
 }
 
-<<<<<<< HEAD
 
-=======
-/* ------------------------------------------------------------------------------------------------
- * Media download (Meta media URLs need the access token, so the browser can't load them directly)
- * ---------------------------------------------------------------------------------------------- */
->>>>>>> 1aa1f884e53adffdb063052858fafee4ecf6a12e
 
 export async function downloadMedia(mediaId: string) {
   const meta = await graphFetch<{ url?: string; mime_type?: string }>(`${mediaId}`)
@@ -629,8 +623,4 @@ export async function downloadMedia(mediaId: string) {
     contentType: response.headers.get("content-type") || meta.data.mime_type || "application/octet-stream",
     contentLength: response.headers.get("content-length"),
   }
-<<<<<<< HEAD
 }
-=======
-}
->>>>>>> 1aa1f884e53adffdb063052858fafee4ecf6a12e
