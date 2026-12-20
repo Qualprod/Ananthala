@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast"
 import { CountryCodeSelect } from "@/components/ui/country-code-select"
 import { DEFAULT_COUNTRY_CODE } from "@/lib/country-codes"
 import { splitPhoneNumber, withCountryCode } from "@/lib/phone"
+import { formatSizeForDisplay } from "@/lib/order-item"
 
 interface SavedAddress {
   _id: string
@@ -1595,7 +1596,7 @@ shippingAddress: {
                           <h3 className="text-black text-base md:text-lg font-medium line-clamp-1">
                             {item.name}
                           </h3>
-                          <p className="text-gray-600 text-sm md:text-base">Size: {item.size}</p>
+                          <p className="text-gray-600 text-sm md:text-base">Size: {formatSizeForDisplay(item.size)}</p>
                           <p className="text-gray-600 text-sm md:text-base">Qty: {item.quantity}</p>
                         </div>
                         <div className="text-right">

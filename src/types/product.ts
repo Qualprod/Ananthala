@@ -2,10 +2,11 @@ export type ProductType = "single" | "hamper"
 
 export interface ProductVariant {
   id: string
+  sizeLabel: string
   weight: string // in kg
-  length: string // in cm
-  width: string // in cm
-  height: string // in cm
+  length: string // in inches
+  width: string // in inches
+  height: string // in inches
   fabric: string // fabric type/id
   price: string
   stock: string
@@ -39,6 +40,7 @@ export interface HamperItemInput {
 
 export interface HamperItemVariantInput {
   id: string
+  sizeLabel: string
   weight: string
   length: string
   width: string

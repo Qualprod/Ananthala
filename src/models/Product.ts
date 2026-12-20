@@ -2,10 +2,11 @@ import mongoose, { Schema, models } from "mongoose"
 
 export interface IProductVariant {
   variantId: string
+  sizeLabel?: string
   weight: number // in kg
-  length: number // in inch
-  width: number // in inch
-  height: number // in inch
+  length: number // in inches
+  width: number // in inches
+  height: number // in inches
   fabric: string // fabric type/id
   price: number
   stock: number
@@ -32,6 +33,7 @@ export interface IHamperItem {
 }
 
 export interface IHamperItemVariant {
+  sizeLabel?: string
   weight: number
   length: number
   width: number
@@ -84,6 +86,11 @@ const ProductVariantSchema = new Schema<IProductVariant>(
       type: String,
       required: true,
     },
+    sizeLabel: {
+      type: String,
+      trim: true,
+      maxlength: [100, "Size label cannot exceed 100 characters"],
+    },
     weight: {
       type: Number,
       required: [true, "Weight is required"],
@@ -93,16 +100,19 @@ const ProductVariantSchema = new Schema<IProductVariant>(
       type: Number,
       required: [true, "Length is required"],
       min: [0, "Length must be positive"],
+      max: [84, "Length cannot exceed 84 inches"],
     },
     width: {
       type: Number,
       required: [true, "Width is required"],
       min: [0, "Width must be positive"],
+      max: [84, "Width cannot exceed 84 inches"],
     },
     height: {
       type: Number,
       required: [true, "Height is required"],
       min: [0, "Height must be positive"],
+      max: [6, "Height cannot exceed 6 inches"],
     },
     fabric: {
       type: String,
@@ -200,6 +210,11 @@ const HamperItemSchema = new Schema<IHamperItem>(
       type: [
         new Schema<IHamperItemVariant>(
           {
+            sizeLabel: {
+              type: String,
+              trim: true,
+              maxlength: [100, "Size label cannot exceed 100 characters"],
+            },
             weight: {
               type: Number,
               required: [true, "Hamper item variant weight is required"],
@@ -209,16 +224,19 @@ const HamperItemSchema = new Schema<IHamperItem>(
               type: Number,
               required: [true, "Hamper item variant length is required"],
               min: [0, "Length must be positive"],
+              max: [84, "Length cannot exceed 84 inches"],
             },
             width: {
               type: Number,
               required: [true, "Hamper item variant width is required"],
               min: [0, "Width must be positive"],
+              max: [84, "Width cannot exceed 84 inches"],
             },
             height: {
               type: Number,
               required: [true, "Hamper item variant height is required"],
               min: [0, "Height must be positive"],
+              max: [6, "Height cannot exceed 6 inches"],
             },
             fabric: {
               type: String,

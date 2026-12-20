@@ -20,6 +20,22 @@ export interface OrderComplementaryItem {
   originalPrice?: number
 }
 
+export function formatSizeForDisplay(size?: string): string | undefined {
+  if (!size) return size
+
+  const legacyDimensions = size.match(
+    /^(.*?)(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*cm\s*(\)?)$/i,
+  )
+  if (!legacyDimensions) return size
+
+  const formatInches = (centimeters: string) => {
+    const inches = Number(centimeters) / 2.54
+    return `${Number(inches.toFixed(1))}"`
+  }
+  const [, prefix, length, width, height, closingParen] = legacyDimensions
+  return `${prefix}${formatInches(length)} × ${formatInches(width)} × ${formatInches(height)}${closingParen}`
+}
+
 /** Freebies saved on an order line (tolerates both order + cart shapes). */
 export function normalizeComplementaryItems(raw: unknown): OrderComplementaryItem[] {
   if (!Array.isArray(raw)) return []
@@ -69,7 +85,7 @@ export function getOrderItemProductHref(item: Pick<OrderLineItemData, "productId
 }
 
 export function formatOrderItemSpecs(item: Pick<OrderLineItemData, "size" | "fabric" | "productColor">): string {
-  return [item.size, item.fabric, item.productColor].filter(Boolean).join(" • ")
+  return [formatSizeForDisplay(item.size), item.fabric, item.productColor].filter(Boolean).join(" • ")
 }
 
 export function normalizeOrderLineItem(raw: unknown): OrderLineItemData & { id?: string } {

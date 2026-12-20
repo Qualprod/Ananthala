@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/accordion"
 
 interface ApiProductVariant {
+  sizeLabel?: string
   weight: number
   length: number
   width: number
@@ -59,6 +60,7 @@ interface ApiProductDetailSection {
 }
 
 interface ApiHamperItemVariant {
+  sizeLabel?: string
   weight: number
   length: number
   width: number
@@ -104,7 +106,8 @@ const toTitleCase = (value: string) => (value ? value.charAt(0).toUpperCase() + 
 const getFabricLabel = (fabricId: string) => fabricOptions.find((fabric) => fabric.id === fabricId)?.name || fabricId
 
 const formatVariantSize = (variant: ApiProductVariant) => {
-  return `${variant.length}x${variant.width}x${variant.height} cm`
+  const dimensions = `${variant.length}" × ${variant.width}" × ${variant.height}"`
+  return variant.sizeLabel?.trim() ? `${variant.sizeLabel.trim()} (${dimensions})` : dimensions
 }
 
 const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
@@ -151,7 +154,7 @@ const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
         ? product.imageUrls
         : ["/placeholder.svg"],
     firmness: "Standard",
-    height: variants[0]?.height ? `${variants[0].height} cm` : "Standard",
+    height: variants[0]?.height ? `${variants[0].height} in` : "Standard",
     materials: [
       `Category: ${toTitleCase(product.category)}`,
       ...(product.subCategory ? [`Collection: ${toTitleCase(product.subCategory)}`] : []),
@@ -498,17 +501,19 @@ export default function ProductDetailPage() {
                         name: item.name,
                         imageUrls: item.imageUrls || [],
                         variants: (item.variants || []).map((v) => ({
+                          sizeLabel: v.sizeLabel,
                           weight: v.weight,
                           length: v.length,
                           width: v.width,
                           height: v.height,
-                          fabric: v.fabric,
+                          fabric: v.fabric || "",
                           imageUrls: v.imageUrls || [],
                           stock: v.stock,
                         })),
                       })),
                       hamperPrice: rawApiProduct.hamperPrice,
-                      hamperFabric: rawApiProduct.hamperFabric,
+                      hamperFabric:
+                        rawApiProduct.hamperFabric || rawApiProduct.hamperFabricOptions?.[0] || "",
                       hamperFabricOptions: rawApiProduct.hamperFabricOptions || [],
                     }
                   : undefined
@@ -708,7 +713,7 @@ export default function ProductDetailPage() {
                                         typeof variant?.price === "number" && Number.isFinite(variant.price) && variant.price > 0
                                       const hasLegacyFabric = typeof variant?.fabric === "string" && !!variant.fabric.trim()
                                       const labelParts = [
-                                        `${variant.length}x${variant.width}x${variant.height} cm`,
+                                        `${variant.sizeLabel?.trim() ? `${variant.sizeLabel.trim()} ` : ""}${variant.length}" × ${variant.width}" × ${variant.height}"`,
                                         `${variant.weight}kg`,
                                         hasLegacyFabric ? getFabricLabel(variant.fabric) : null,
                                       ].filter(Boolean)

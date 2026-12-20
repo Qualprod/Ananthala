@@ -10,6 +10,7 @@ import { IndianRupee, Trash2, Plus, Minus, ShoppingCart, ChevronRight } from "lu
 import { useCart } from "@/contexts/cart-context"
 import { ComplementaryItemsList } from "@/components/cart/complementary-items-list"
 import { useComplementaryPrices } from "@/hooks/use-complementary-prices"
+import { formatSizeForDisplay } from "@/lib/order-item"
 
 export default function CartPage() {
   const router = useRouter()
@@ -144,7 +145,7 @@ export default function CartPage() {
                               </h3>
                               <div className="space-y-2">
                                 <div className="inline-block px-3 py-1 text-base text-foreground">
-                                  {item.fabric ? `Fabric: ${item.fabric}` : `Size: ${item.size}`}
+                                  {item.fabric ? `Fabric: ${item.fabric}` : `Size: ${formatSizeForDisplay(item.size)}`}
                                 </div>
                                 {item.productColor && (
                                   <div className="flex items-center gap-2 px-3 py-1 text-base text-foreground">
@@ -180,7 +181,7 @@ export default function CartPage() {
                               </h3>
                               <div className="space-y-2">
                                 <div className="inline-block px-3 py-1 text-base text-foreground">
-                                  {item.fabric ? `Fabric: ${item.fabric}` : `Size: ${item.size}`}
+                                  {item.fabric ? `Fabric: ${item.fabric}` : `Size: ${formatSizeForDisplay(item.size)}`}
                                 </div>
                                 {item.productColor && (
                                   <div className="flex items-center gap-2 px-3 py-1 text-base text-foreground">

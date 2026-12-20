@@ -21,6 +21,7 @@ interface ApiFabric {
 }
 
 interface ApiProductVariant {
+  sizeLabel?: string
   weight: number
   length: number
   width: number
@@ -67,7 +68,7 @@ export function ProductConfigurator({
 
 
   const productImages = product.images?.length ? product.images : ["/placeholder.svg"]
-  const customSizeLabel = `${customLength || "-"}x${customWidth || "-"}x${customHeight || "-"} cm`
+  const customSizeLabel = `${customLength || "-"}" × ${customWidth || "-"}" × ${customHeight || "-"}"`
   const hasCustomDimensions = Boolean(customLength && customWidth && customHeight)
   const minVariantPrice = useMemo(() => {
     if (!variants.length) return undefined
@@ -76,7 +77,7 @@ export function ProductConfigurator({
 
   const parsedSelectedSize = useMemo(() => {
     if (!selectedSize || useCustomDimensions) return null
-    const sizeMatch = selectedSize.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(?:\s*cm)?/i)
+    const sizeMatch = selectedSize.match(/(\d+(?:\.\d+)?)\s*"?\s*[x×]\s*(\d+(?:\.\d+)?)\s*"?\s*[x×]\s*(\d+(?:\.\d+)?)/i)
     if (!sizeMatch) return null
     return {
       length: Number(sizeMatch[1]),
@@ -439,35 +440,38 @@ export function ProductConfigurator({
                     </>
                   ) : (
                     <>
-                      <label className="text-base font-medium text-foreground mb-2 block">Custom Dimensions (cm)</label>
+                      <label className="text-base font-medium text-foreground mb-2 block">Custom Dimensions (in)</label>
                       <div className="grid grid-cols-3 gap-3">
                         <Input
                           type="number"
                           min="1"
+                          max="84"
                           value={customLength}
                           onChange={(event) => {
                             setCustomLength(event.target.value)
-                            setSelectedSize(`${event.target.value || "-"}x${customWidth || "-"}x${customHeight || "-"} cm`)
+                            setSelectedSize(`${event.target.value || "-"}" × ${customWidth || "-"}" × ${customHeight || "-"}"`)
                           }}
                           placeholder="Length"
                         />
                         <Input
                           type="number"
                           min="1"
+                          max="84"
                           value={customWidth}
                           onChange={(event) => {
                             setCustomWidth(event.target.value)
-                            setSelectedSize(`${customLength || "-"}x${event.target.value || "-"}x${customHeight || "-"} cm`)
+                            setSelectedSize(`${customLength || "-"}" × ${event.target.value || "-"}" × ${customHeight || "-"}"`)
                           }}
                           placeholder="Width"
                         />
                         <Input
                           type="number"
                           min="1"
+                          max="6"
                           value={customHeight}
                           onChange={(event) => {
                             setCustomHeight(event.target.value)
-                            setSelectedSize(`${customLength || "-"}x${customWidth || "-"}x${event.target.value || "-"} cm`)
+                            setSelectedSize(`${customLength || "-"}" × ${customWidth || "-"}" × ${event.target.value || "-"}"`)
                           }}
                           placeholder="Height"
                         />

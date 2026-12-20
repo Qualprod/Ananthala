@@ -9,6 +9,7 @@ import { useCart } from "@/contexts/cart-context"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { formatSizeForDisplay } from "@/lib/order-item"
 
 interface CartItem {
   id: string
@@ -116,7 +117,7 @@ export default function CustomerCartPage() {
                       <h3 className="font-semibold text-foreground">{item.name}</h3>
                       {(item.size || item.fabric || item.productColor) && (
                         <p className="text-sm text-foreground/70 mt-1">
-                          {[item.size, item.fabric, item.productColor].filter(Boolean).join(" • ")}
+                          {[formatSizeForDisplay(item.size), item.fabric, item.productColor].filter(Boolean).join(" • ")}
                         </p>
                       )}
                       <div className="mt-4 flex items-center justify-between">

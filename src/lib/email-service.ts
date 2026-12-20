@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer"
 import type { Order, OrderItem } from "@/types/index"
+import { formatSizeForDisplay } from "@/lib/order-item"
 
 const getEmailTransporter = async () => {
   // Check if using Gmail with EMAIL_PROVIDER explicitly set to gmail
@@ -103,7 +104,7 @@ export async function sendOrderConfirmationEmail(
           ${
             item.size || item.fabric || item.productColor
               ? `<div class="item-specs" style="font-size: 12px; color: #8b5a3c; margin-top: 4px;">
-              ${[item.size, item.fabric, item.productColor].filter(Boolean).join(" • ")}
+              ${[formatSizeForDisplay(item.size), item.fabric, item.productColor].filter(Boolean).join(" • ")}
             </div>`
               : ""
           }
@@ -697,7 +698,7 @@ export async function sendOrderCancellationEmail(
           ${
             item.size || item.fabric || item.productColor
               ? `<div class="item-specs">
-              ${[item.size, item.fabric, item.productColor].filter(Boolean).join(" • ")}
+              ${[formatSizeForDisplay(item.size), item.fabric, item.productColor].filter(Boolean).join(" • ")}
             </div>`
               : ""
           }
