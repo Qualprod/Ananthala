@@ -7,6 +7,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ComplementaryItemsList } from "@/components/cart/complementary-items-list"
 import { useComplementaryPrices } from "@/hooks/use-complementary-prices"
+import { formatSizeForDisplay } from "@/lib/order-item"
 
 export interface ComplementaryItem {
   id: string
@@ -116,7 +117,7 @@ export function CartDrawer({ isOpen, onClose, cartItems = [] }: CartDrawerProps)
                               <span className="text-sm font-normal text-gray-600 ml-1">({item.productColor})</span>
                             )}
                           </h3>
-                          <p className="text-black text-sm mb-2">Size: {item.size}</p>
+                          <p className="text-black text-sm mb-2">Size: {formatSizeForDisplay(item.size)}</p>
                           {item.fabric && (
                             <p className="text-black text-sm mb-2">Fabric: {item.fabric}</p>
                           )}
@@ -154,7 +155,7 @@ export function CartDrawer({ isOpen, onClose, cartItems = [] }: CartDrawerProps)
                               <span className="text-sm font-normal text-gray-600 ml-1">({item.productColor})</span>
                             )}
                           </h3>
-                          <p className="text-black text-sm mb-2">Size: {item.size}</p>
+                          <p className="text-black text-sm mb-2">Size: {formatSizeForDisplay(item.size)}</p>
                           {item.fabric && (
                             <p className="text-black text-sm mb-2">Fabric: {item.fabric}</p>
                           )}

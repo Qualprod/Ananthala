@@ -266,8 +266,7 @@ export default function Home() {
 
   const onNavigate = (productName: string) => {
     const path = getCategoryPath(productName)
-    const targetPath = path.includes("#") ? path : `${path}#shop`
-    router.push(targetPath)
+    router.push(path)
   }
 
   return (

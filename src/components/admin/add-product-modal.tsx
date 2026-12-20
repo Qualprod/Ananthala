@@ -53,6 +53,7 @@ interface EditableProduct {
   hamperFabricOptions?: string[]
   variants: Array<{
     variantId?: string
+    sizeLabel?: string
     weight: number
     dimensions?: {
       length: number
@@ -82,6 +83,7 @@ interface EditableProduct {
     name?: string
     imageUrls?: string[]
     variants?: Array<{
+      sizeLabel?: string
       weight?: number
       length?: number
       width?: number
@@ -111,6 +113,7 @@ const createEmptyFormData = (): ProductFormData => ({
     variants: [
       {
         id: crypto.randomUUID(),
+        sizeLabel: "",
         weight: "",
         length: "",
         width: "",
@@ -393,6 +396,7 @@ export default function AddProductModal({
         ...prev.variants,
         {
           id: crypto.randomUUID(),
+          sizeLabel: "",
           weight: "",
           length: "",
           width: "",
@@ -441,6 +445,7 @@ export default function AddProductModal({
           variants: [
             {
               id: crypto.randomUUID(),
+              sizeLabel: "",
               weight: "",
               length: "",
               width: "",
@@ -466,6 +471,7 @@ export default function AddProductModal({
           ...(item.variants || []),
           {
             id: crypto.randomUUID(),
+            sizeLabel: "",
             weight: "",
             length: "",
             width: "",
@@ -631,6 +637,7 @@ export default function AddProductModal({
             imageKeys,
             variants: (item.variants || []).map((variant) => ({
               id: variant.id,
+              sizeLabel: variant.sizeLabel,
               weight: variant.weight,
               length: variant.length,
               width: variant.width,
@@ -659,6 +666,7 @@ export default function AddProductModal({
               const imageKeys = (variant.imageFiles || []).map((_, index) => `variantImage_${variant.id}_${index}`)
               return {
                 id: variant.id,
+                sizeLabel: variant.sizeLabel,
                 weight: variant.weight,
                 length: variant.length,
                 width: variant.width,
@@ -835,6 +843,7 @@ export default function AddProductModal({
       const fabricId = variant.fabric || ""
       return {
         id: variant.variantId || crypto.randomUUID(),
+        sizeLabel: variant.sizeLabel || "",
         weight: String(variant.weight ?? ""),
         length: String(length || ""),
         width: String(width || ""),
@@ -879,6 +888,7 @@ export default function AddProductModal({
           : [
               {
                 id: crypto.randomUUID(),
+                sizeLabel: "",
                 weight: "",
                 length: "",
                 width: "",
@@ -909,6 +919,7 @@ export default function AddProductModal({
         imagePreviews: [],
         variants: (item.variants || []).map((variant) => ({
           id: crypto.randomUUID(),
+          sizeLabel: String(variant.sizeLabel ?? ""),
           weight: String(variant.weight ?? ""),
           length: String(variant.length ?? ""),
           width: String(variant.width ?? ""),
@@ -1424,6 +1435,23 @@ export default function AddProductModal({
                                   )}
                                 </div>
 
+                                <div className="space-y-2">
+                                  <Label htmlFor={`hamper-variant-size-label-${variant.id}`} className="text-xs text-[#6D4530]">
+                                    Size Label (optional)
+                                  </Label>
+                                  <Input
+                                    id={`hamper-variant-size-label-${variant.id}`}
+                                    type="text"
+                                    maxLength={100}
+                                    placeholder="e.g., King"
+                                    value={variant.sizeLabel}
+                                    onChange={(e) =>
+                                      handleHamperItemVariantChange(item.id, variant.id, "sizeLabel", e.target.value)
+                                    }
+                                    className="h-10 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-sm font-semibold"
+                                  />
+                                </div>
+
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                   <div className="space-y-2">
                                     <Label
@@ -1451,12 +1479,15 @@ export default function AddProductModal({
                                       htmlFor={`hamper-variant-length-${variant.id}`}
                                       className="text-xs text-[#6D4530]"
                                     >
-                                      Length (cm)*
+                                      Length (in)*
                                     </Label>
                                     <Input
                                       id={`hamper-variant-length-${variant.id}`}
                                       type="number"
                                       step="0.1"
+                                      min="0.1"
+                                      max="84"
+                                      placeholder="e.g., 78 in"
                                       value={variant.length}
                                       onChange={(e) =>
                                         handleHamperItemVariantChange(item.id, variant.id, "length", e.target.value)
@@ -1471,12 +1502,15 @@ export default function AddProductModal({
                                       htmlFor={`hamper-variant-width-${variant.id}`}
                                       className="text-xs text-[#6D4530]"
                                     >
-                                      Width (cm)*
+                                      Width (in)*
                                     </Label>
                                     <Input
                                       id={`hamper-variant-width-${variant.id}`}
                                       type="number"
                                       step="0.1"
+                                      min="0.1"
+                                      max="84"
+                                      placeholder="e.g., 72 in"
                                       value={variant.width}
                                       onChange={(e) =>
                                         handleHamperItemVariantChange(item.id, variant.id, "width", e.target.value)
@@ -1493,12 +1527,15 @@ export default function AddProductModal({
                                       htmlFor={`hamper-variant-height-${variant.id}`}
                                       className="text-xs text-[#6D4530]"
                                     >
-                                      Height (cm)*
+                                      Height (in)*
                                     </Label>
                                     <Input
                                       id={`hamper-variant-height-${variant.id}`}
                                       type="number"
                                       step="0.1"
+                                      min="0.1"
+                                      max="6"
+                                      placeholder="e.g., 6 in"
                                       value={variant.height}
                                       onChange={(e) =>
                                         handleHamperItemVariantChange(item.id, variant.id, "height", e.target.value)
@@ -1717,6 +1754,21 @@ export default function AddProductModal({
                     )}
                   </div>
 
+                  <div className="space-y-2">
+                    <Label htmlFor={`size-label-${variant.id}`} className="text-sm text-[#6D4530]">
+                      Size Label (optional)
+                    </Label>
+                    <Input
+                      id={`size-label-${variant.id}`}
+                      type="text"
+                      maxLength={100}
+                      placeholder="e.g., King"
+                      value={variant.sizeLabel}
+                      onChange={(e) => handleVariantChange(variant.id, "sizeLabel", e.target.value)}
+                      className="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold mb-3"
+                    />
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor={`weight-${variant.id}`} className="text-sm text-[#6D4530]">
@@ -1736,13 +1788,15 @@ export default function AddProductModal({
 
                     <div className="space-y-2">
                       <Label htmlFor={`length-${variant.id}`} className="text-sm text-[#6D4530]">
-                        Length (cm)*
+                        Length (in)*
                       </Label>
                       <Input
                         id={`length-${variant.id}`}
                         type="number"
                         step="0.1"
-                        placeholder="e.g., 30"
+                        min="0.1"
+                        max="84"
+                        placeholder="e.g., 78 in"
                         value={variant.length}
                         onChange={(e) => handleVariantChange(variant.id, "length", e.target.value)}
                         className="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold mb-3"
@@ -1752,13 +1806,15 @@ export default function AddProductModal({
 
                     <div className="space-y-2">
                       <Label htmlFor={`width-${variant.id}`} className="text-sm text-[#6D4530]">
-                        Width (cm)*
+                        Width (in)*
                       </Label>
                       <Input
                         id={`width-${variant.id}`}
                         type="number"
                         step="0.1"
-                        placeholder="e.g., 20"
+                        min="0.1"
+                        max="84"
+                        placeholder="e.g., 72 in"
                         value={variant.width}
                         onChange={(e) => handleVariantChange(variant.id, "width", e.target.value)}
                         className="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold mb-3"
@@ -1768,13 +1824,15 @@ export default function AddProductModal({
 
                     <div className="space-y-2">
                       <Label htmlFor={`height-${variant.id}`} className="text-sm text-[#6D4530]">
-                        Height (cm)*
+                        Height (in)*
                       </Label>
                       <Input
                         id={`height-${variant.id}`}
                         type="number"
                         step="0.1"
-                        placeholder="e.g., 15"
+                        min="0.1"
+                        max="6"
+                        placeholder="e.g., 6 in"
                         value={variant.height}
                         onChange={(e) => handleVariantChange(variant.id, "height", e.target.value)}
                         className="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold mb-3"
@@ -1914,7 +1972,7 @@ export default function AddProductModal({
                   <div className="bg-white rounded p-3 text-xs sm:text-sm text-[#6D4530] border border-[#D9CFC7]">
                     <strong>Summary:</strong>{" "}
                     {variant.fabric && variant.weight && variant.length && variant.width && variant.height
-                      ? `${fabricOptions.find((fabric) => fabric.id === variant.fabric)?.name || variant.fabric} · ${variant.weight}kg · ${variant.length}×${variant.width}×${variant.height}cm`
+                      ? `${fabricOptions.find((fabric) => fabric.id === variant.fabric)?.name || variant.fabric} · ${variant.weight}kg · ${variant.sizeLabel ? `${variant.sizeLabel} ` : ""}${variant.length}"×${variant.width}"×${variant.height}"`
                       : "Fill dimensions and fabric"}{" "}
                     {variant.price ? `· ₹${variant.price}` : ""}
                     {variant.stock ? ` · ${variant.stock} in stock` : ""}

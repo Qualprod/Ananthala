@@ -111,6 +111,7 @@ export async function POST(request: Request) {
     // Parse variants
     let variants: Array<{
       id?: string
+      sizeLabel?: string
       weight?: number | string
       length?: number | string
       width?: number | string
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
       imageUrls?: string[]
       imageKeys?: string[]
       variants?: Array<{
+        sizeLabel?: string
         weight?: number | string
         length?: number | string
         width?: number | string
@@ -300,13 +302,13 @@ export async function POST(request: Request) {
     const processedVariants =
       productType === "single"
         ? variants.map((variant, index) => {
-            const weight = Number.parseFloat(variant.weight)
-            const length = Number.parseFloat(variant.length)
-            const width = Number.parseFloat(variant.width)
-            const height = Number.parseFloat(variant.height)
+            const weight = Number.parseFloat(String(variant.weight ?? ""))
+            const length = Number.parseFloat(String(variant.length ?? ""))
+            const width = Number.parseFloat(String(variant.width ?? ""))
+            const height = Number.parseFloat(String(variant.height ?? ""))
             const fabric = variant.fabric?.trim()
-            const price = Number.parseFloat(variant.price)
-            const stock = Number.parseInt(variant.stock, 10)
+            const price = Number.parseFloat(String(variant.price ?? ""))
+            const stock = Number.parseInt(String(variant.stock ?? ""), 10)
 
             if (isNaN(weight) || isNaN(length) || isNaN(width) || isNaN(height) || isNaN(price) || isNaN(stock)) {
               console.error(`[v0] Invalid numeric values in variant ${index + 1}:`, variant)
@@ -318,9 +320,19 @@ export async function POST(request: Request) {
               throw new Error(`Variant ${index + 1} requires a fabric selection.`)
             }
 
-            if (weight <= 0 || length <= 0 || width <= 0 || height <= 0 || price <= 0 || stock < 0) {
+            if (
+              weight <= 0 ||
+              length <= 0 ||
+              length > 84 ||
+              width <= 0 ||
+              width > 84 ||
+              height <= 0 ||
+              height > 6 ||
+              price <= 0 ||
+              stock < 0
+            ) {
               console.error(`[v0] Out of range values in variant ${index + 1}:`, variant)
-              throw new Error(`Variant ${index + 1} has values that are too small or negative.`)
+              throw new Error(`Variant ${index + 1} dimensions must be at most 84 in for length/width and 6 in for height.`)
             }
 
             const imageUrls = Array.isArray(variant.imageUrls)
@@ -329,6 +341,7 @@ export async function POST(request: Request) {
 
             return {
               variantId: variant.id,
+              sizeLabel: typeof variant.sizeLabel === "string" ? variant.sizeLabel.trim() : "",
               weight,
               length,
               width,
@@ -550,9 +563,18 @@ export async function POST(request: Request) {
           )
         }
 
-        if (weight <= 0 || length <= 0 || width <= 0 || height <= 0 || stock < 0) {
+        if (
+          weight <= 0 ||
+          length <= 0 ||
+          length > 84 ||
+          width <= 0 ||
+          width > 84 ||
+          height <= 0 ||
+          height > 6 ||
+          stock < 0
+        ) {
           throw new Error(
-            `Hamper item ${index + 1} variant ${variantIndex + 1} has values that are too small or negative.`,
+            `Hamper item ${index + 1} variant ${variantIndex + 1} dimensions must be at most 84 in for length/width and 6 in for height.`,
           )
         }
         if (!fabric) {
@@ -563,6 +585,7 @@ export async function POST(request: Request) {
         }
 
         return {
+          sizeLabel: typeof variant.sizeLabel === "string" ? variant.sizeLabel.trim() : "",
           weight,
           length,
           width,

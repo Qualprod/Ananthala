@@ -13,6 +13,7 @@ import type { CartItem } from "@/components/cart/cart-drawer"
 import { fabricOptions } from "@/data/fabric"
 
 export interface DbHamperItemVariant {
+  sizeLabel?: string
   weight: number
   length: number
   width: number
@@ -235,7 +236,8 @@ export function DbHamperConfigurator({
                         }}
                       >
                         {visibleVariants.map((v, vIdx) => {
-                          const label = `${v.length}x${v.width}x${v.height} cm`
+                          const dimensions = `${v.length}" × ${v.width}" × ${v.height}"`
+                          const label = `${v.sizeLabel?.trim() ? `${v.sizeLabel.trim()} ` : ""}${dimensions}`
                           return (
                             <option key={`${label}-${vIdx}`} value={vIdx}>
                               {label}
@@ -246,7 +248,7 @@ export function DbHamperConfigurator({
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <label className="block mb-1 text-black text-lg">Custom Size (cm)</label>
+                      <label className="block mb-1 text-black text-lg">Custom Size (in)</label>
                       <div className="grid grid-cols-3 gap-3">
                         <Input
                           value={custom.length}
