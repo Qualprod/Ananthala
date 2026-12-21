@@ -8,19 +8,18 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { type CartItem } from "@/components/cart/cart-drawer"
 import type { ProductDetail } from "@/data/product-details"
-import { fabricOptions } from "@/data/fabric"
+import { useFabrics } from "@/hooks/use-fabrics"
 import { MagnifyImage } from "@/components/product/MagnifyImage"
 import { ProductImageViewerModal } from "@/components/product/product-image-viewer-modal"
 import ComplementaryProductsModal from "@/components/product/complementary-products-modal"
 import { getComplementaryUnitPrice } from "@/lib/complementary"
-
-interface ApiFabric {
-  id: string
-  name: string
-  image?: string
-}
+import { isMattressCategory } from "@/lib/product-configuration"
 
 interface ApiProductVariant {
+  variantId?: string
+  sizeVariantId?: string
+  fabricVariantId?: string
+  sku?: string
   sizeLabel?: string
   weight: number
   length: number
@@ -32,10 +31,40 @@ interface ApiProductVariant {
   imageUrls?: string[]
 }
 
+interface ApiSizeVariant {
+  sizeVariantId: string
+  sizeLabel: string
+  weight: number
+  length: number
+  width: number
+  height: number
+  basePrice: number
+}
+
+interface ApiFabricVariant {
+  fabricVariantId: string
+  fabric: string
+  extraCost: number
+  basePrice?: number
+  sku?: string
+  stock?: number
+}
+
+interface ApiInventory {
+  sizeVariantId: string
+  fabricVariantId: string
+  sku: string
+  stock: number
+}
+
 interface ProductConfiguratorProps {
   productId?: string
   product: ProductDetail
   variants?: ApiProductVariant[]
+  sizeVariants?: ApiSizeVariant[]
+  fabricVariants?: ApiFabricVariant[]
+  inventory?: ApiInventory[]
+  customSizeUnitCost?: number
   onAddToCart: (item: CartItem) => void
   isAddingToCart: boolean
   showColorConfigurator?: boolean
@@ -45,6 +74,10 @@ export function ProductConfigurator({
   productId,
   product,
   variants = [],
+  sizeVariants = [],
+  fabricVariants = [],
+  inventory = [],
+  customSizeUnitCost = 0,
   onAddToCart,
   isAddingToCart,
   showColorConfigurator = true,
@@ -54,77 +87,101 @@ export function ProductConfigurator({
   const [customLength, setCustomLength] = useState("")
   const [customWidth, setCustomWidth] = useState("")
   const [customHeight, setCustomHeight] = useState("")
-  const [selectedSize, setSelectedSize] = useState("")
+  const [selectedSizeCategory, setSelectedSizeCategory] = useState("")
+  const [selectedSizeVariantId, setSelectedSizeVariantId] = useState("")
   const [selectedFabric, setSelectedFabric] = useState("")
   const [quantity, setQuantity] = useState(1)
   const [showComplementaryModal, setShowComplementaryModal] = useState(false)
   const [pendingCartItem, setPendingCartItem] = useState<CartItem | null>(null)
   const [isLoadingComplementary, setIsLoadingComplementary] = useState(false)
   const [isImageViewerOpen, setIsImageViewerOpen] = useState(false)
-  const [dynamicFabrics, setDynamicFabrics] = useState<ApiFabric[]>([])
+  const dynamicFabrics = useFabrics()
   const [variantImageCache, setVariantImageCache] = useState<Record<string, string[]>>({})
   const [lazyVariantImages, setLazyVariantImages] = useState<string[] | null>(null)
 
+  const hasCustomSizeUnitCost = Number.isFinite(Number(customSizeUnitCost)) && Number(customSizeUnitCost) > 0
+  const isMattressProduct = isMattressCategory(product.category)
 
+  useEffect(() => {
+    if ((!isMattressProduct || !hasCustomSizeUnitCost) && useCustomDimensions) {
+      setUseCustomDimensions(false)
+    }
+  }, [hasCustomSizeUnitCost, isMattressProduct, useCustomDimensions])
 
   const productImages = product.images?.length ? product.images : ["/placeholder.svg"]
   const customSizeLabel = `${customLength || "-"}" × ${customWidth || "-"}" × ${customHeight || "-"}"`
   const hasCustomDimensions = Boolean(customLength && customWidth && customHeight)
-  const minVariantPrice = useMemo(() => {
-    if (!variants.length) return undefined
-    return variants.reduce((min, variant) => Math.min(min, variant.price), variants[0].price)
-  }, [variants])
-
-  const parsedSelectedSize = useMemo(() => {
-    if (!selectedSize || useCustomDimensions) return null
-    const sizeMatch = selectedSize.match(/(\d+(?:\.\d+)?)\s*"?\s*[x×]\s*(\d+(?:\.\d+)?)\s*"?\s*[x×]\s*(\d+(?:\.\d+)?)/i)
-    if (!sizeMatch) return null
-    return {
-      length: Number(sizeMatch[1]),
-      width: Number(sizeMatch[2]),
-      height: Number(sizeMatch[3]),
+  const standardSizeVariants = useMemo(() => {
+    if (sizeVariants.length) {
+      return sizeVariants
+        .map((variant) => ({ ...variant, sizeLabel: variant.sizeLabel.trim() }))
+        .filter((variant) => variant.sizeLabel && variant.sizeLabel !== "Custom")
     }
-  }, [selectedSize, useCustomDimensions])
+    const seen = new Set<string>()
+    return variants.flatMap((variant, index) => {
+      const sizeLabel = variant.sizeLabel?.trim()
+      if (!sizeLabel || sizeLabel === "Custom") return []
+      const key = `${sizeLabel}:${variant.length}:${variant.width}:${variant.height}`
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{
+        sizeVariantId: variant.sizeVariantId || `${key}:${index}`,
+        sizeLabel,
+        weight: variant.weight,
+        length: variant.length,
+        width: variant.width,
+        height: variant.height,
+        basePrice: variant.price,
+      }]
+    })
+  }, [sizeVariants, variants])
+  const sizeCategories = useMemo(
+    () => Array.from(new Set(standardSizeVariants.map((variant) => variant.sizeLabel.trim()).filter(Boolean))),
+    [standardSizeVariants],
+  )
+  const selectedSizeVariant = standardSizeVariants.find((variant) => variant.sizeVariantId === selectedSizeVariantId)
+  const matchingVariants = selectedSizeVariant
+    ? variants.filter((variant) =>
+        variant.length === selectedSizeVariant.length &&
+        variant.width === selectedSizeVariant.width &&
+        variant.height === selectedSizeVariant.height &&
+        (!variant.sizeLabel || variant.sizeLabel === selectedSizeVariant.sizeLabel),
+      )
+    : []
+  const availableFabricVariants = useMemo<ApiFabricVariant[]>(() => {
+    if (fabricVariants.length) {
+      if (useCustomDimensions || !selectedSizeVariant) return fabricVariants
+      return fabricVariants.filter((fabric) =>
+        inventory.some((entry) => entry.sizeVariantId === selectedSizeVariant.sizeVariantId && entry.fabricVariantId === fabric.fabricVariantId),
+      )
+    }
+    const source = useCustomDimensions || !selectedSizeVariant ? variants : matchingVariants
+    return Array.from(new Map(source.filter((variant) => variant.fabric).map((variant) => [
+      variant.fabricVariantId || variant.fabric,
+      {
+        fabricVariantId: variant.fabricVariantId || variant.fabric,
+        fabric: variant.fabric,
+        extraCost: 0,
+      },
+    ])).values())
+  }, [fabricVariants, useCustomDimensions, selectedSizeVariant, inventory, variants, matchingVariants])
 
-  // Find all variants that match the selected size
-  const matchingVariants = useMemo(() => {
-    if (!parsedSelectedSize || !variants.length) return []
-
-    return variants.filter(
-      (v) =>
-        v.length === parsedSelectedSize.length &&
-        v.width === parsedSelectedSize.width &&
-        v.height === parsedSelectedSize.height
-    )
-  }, [parsedSelectedSize, variants])
-
-  // Get unique fabrics from matching variants (for the selected size)
   const availableFabrics = useMemo(() => {
-    if (useCustomDimensions || !selectedSize) {
-      // For custom dimensions or no size selected, show all fabrics
-      if (!variants.length) return []
-      return Array.from(new Set(variants.map((v) => v.fabric).filter(Boolean)))
-    }
-    
-    // For selected size, show fabrics available for that size
-    if (matchingVariants.length === 0) return []
-    return Array.from(new Set(matchingVariants.map((v) => v.fabric).filter(Boolean)))
-  }, [matchingVariants, variants, selectedSize, useCustomDimensions])
-
-  // Find the variant that matches selected size and fabric first
+    return availableFabricVariants
+      .map((fabric) => fabric.fabric)
+      .filter((fabricId) => dynamicFabrics.some((fabric) => fabric.id === fabricId))
+  }, [availableFabricVariants, dynamicFabrics])
+  const selectedFabricVariant = availableFabricVariants.find((fabric) => fabric.fabric === selectedFabric)
+  const selectedFabricRecord = dynamicFabrics.find((fabric) => fabric.id === selectedFabric)
+  const rawCostPerSqMeter = Number(selectedFabricRecord?.costPerSqMeter ?? 0)
+  const costPerSqMeter = Number.isFinite(rawCostPerSqMeter) && rawCostPerSqMeter >= 0
+    ? rawCostPerSqMeter
+    : 0
   const selectedVariant = useMemo(() => {
-    if (!parsedSelectedSize || !variants.length) return null
+    if (!selectedSizeVariant || !selectedFabric) return null
+    return matchingVariants.find((variant) => variant.fabric === selectedFabric) || null
+  }, [selectedSizeVariant, selectedFabric, matchingVariants])
 
-    // If fabric is selected, find variant matching both size and fabric
-    if (selectedFabric) {
-      return matchingVariants.find((v) => v.fabric === selectedFabric) || null
-    }
-    
-    // Otherwise, return the first matching variant
-    return matchingVariants[0] || null
-  }, [parsedSelectedSize, selectedFabric, matchingVariants])
-
-  // Fallback: if exact size+fabric variant is not available, use any variant for selected fabric.
   const fallbackVariantByFabric = useMemo(() => {
     if (!selectedFabric || !variants.length) return null
     return variants.find((v) => v.fabric === selectedFabric) || null
@@ -132,85 +189,61 @@ export function ProductConfigurator({
 
   const variantImageKey = useMemo(() => {
     if (!selectedFabric) return ""
-    const sizeKey = parsedSelectedSize
-      ? `${parsedSelectedSize.length}x${parsedSelectedSize.width}x${parsedSelectedSize.height}`
+    const sizeKey = selectedSizeVariant
+      ? `${selectedSizeVariant.length}x${selectedSizeVariant.width}x${selectedSizeVariant.height}`
       : "any-size"
     return `${selectedFabric}::${sizeKey}`
-  }, [selectedFabric, parsedSelectedSize])
+  }, [selectedFabric, selectedSizeVariant])
 
   const activeImages = useMemo(() => {
-    if (lazyVariantImages && lazyVariantImages.length > 0) {
-      return lazyVariantImages
-    }
-    if (selectedVariant?.imageUrls && selectedVariant.imageUrls.length > 0) {
-      return selectedVariant.imageUrls
-    }
-    if (fallbackVariantByFabric?.imageUrls && fallbackVariantByFabric.imageUrls.length > 0) {
-      return fallbackVariantByFabric.imageUrls
-    }
-    return productImages
-  }, [selectedVariant, fallbackVariantByFabric, productImages, lazyVariantImages])
-
-  const price = selectedVariant?.price ?? minVariantPrice ?? 0
-  const totalPrice = price * quantity
-  const hasSufficientStock =
-    !parsedSelectedSize || (selectedVariant && selectedVariant.stock >= quantity)
-  const canAddToCart =
-    (useCustomDimensions ? hasCustomDimensions : Boolean(selectedSize)) &&
-    (availableFabrics.length <= 1 || Boolean(selectedFabric)) &&
-    hasSufficientStock
-
-  // Fetch dynamic fabrics from database
-  useEffect(() => {
-    const fetchFabrics = async () => {
-      try {
-        const response = await fetch("/api/fabrics")
-        const data = await response.json()
-        if (data.success && Array.isArray(data.fabrics)) {
-          setDynamicFabrics(data.fabrics)
-        }
-      } catch (error) {
-        console.error("[v0] Error fetching fabrics:", error)
-      }
-    }
-    fetchFabrics()
-  }, [])
+    const combinedImages = [
+      ...(selectedFabricRecord?.image?.trim() ? [selectedFabricRecord.image] : []),
+      ...(product.images || []),
+      ...(lazyVariantImages?.length
+        ? lazyVariantImages
+        : selectedVariant?.imageUrls?.length
+          ? selectedVariant.imageUrls
+          : fallbackVariantByFabric?.imageUrls || []),
+    ]
+    const uniqueImages = Array.from(
+      new Set(combinedImages.filter((image) => typeof image === "string" && !!image.trim())),
+    )
+    return uniqueImages.length > 0 ? uniqueImages : ["/placeholder.svg"]
+  }, [
+    selectedFabricRecord?.image,
+    product.images,
+    lazyVariantImages,
+    selectedVariant?.imageUrls,
+    fallbackVariantByFabric?.imageUrls,
+  ])
 
   useEffect(() => {
-    if (!useCustomDimensions && !selectedSize && product.sizes.length > 0) {
-      setSelectedSize(product.sizes[0].name.split(" - ")[0])
+    if (!isMattressProduct) {
+      setSelectedSizeCategory("")
+      setSelectedSizeVariantId("")
+      return
     }
-  }, [product.sizes, selectedSize, useCustomDimensions])
+    const category = sizeCategories.includes(selectedSizeCategory)
+      ? selectedSizeCategory
+      : sizeCategories[0] || ""
+    const firstSize = standardSizeVariants.find((size) => size.sizeLabel === category)
+    if (category !== selectedSizeCategory) setSelectedSizeCategory(category)
+    if (!standardSizeVariants.some((size) => size.sizeVariantId === selectedSizeVariantId && size.sizeLabel === category)) {
+      setSelectedSizeVariantId(firstSize?.sizeVariantId || "")
+    }
+  }, [isMattressProduct, sizeCategories, standardSizeVariants, selectedSizeCategory, selectedSizeVariantId])
 
   useEffect(() => {
-    if (availableFabrics.length > 0 && !selectedFabric) {
+    if (selectedFabric && !availableFabrics.includes(selectedFabric)) {
+      setSelectedFabric("")
+    } else if (!selectedFabric && availableFabrics.length > 0) {
       setSelectedFabric(availableFabrics[0])
     }
   }, [availableFabrics, selectedFabric])
 
-  // Update selected fabric when variant changes (auto-select if only one fabric)
-  useEffect(() => {
-    if (matchingVariants.length > 0) {
-      const uniqueFabrics = Array.from(new Set(matchingVariants.map((v) => v.fabric).filter(Boolean)))
-      
-      // If current fabric is not available for this size, reset it
-      if (selectedFabric && !uniqueFabrics.includes(selectedFabric)) {
-        setSelectedFabric("")
-      }
-      
-      // Auto-select if only one fabric available
-      if (!selectedFabric && uniqueFabrics.length === 1) {
-        setSelectedFabric(uniqueFabrics[0])
-      }
-    } else if (!useCustomDimensions && selectedFabric) {
-      // Reset fabric if no matching variants
-      setSelectedFabric("")
-    }
-  }, [matchingVariants, selectedFabric, useCustomDimensions])
-
   useEffect(() => {
     setSelectedImageIndex(0)
-  }, [activeImages, setSelectedImageIndex])
+  }, [selectedFabric, activeImages])
 
   useEffect(() => {
     if (!productId || !selectedFabric || !variantImageKey) {
@@ -227,10 +260,10 @@ export function ProductConfigurator({
     let isMounted = true
     const params = new URLSearchParams()
     params.set("fabric", selectedFabric)
-    if (parsedSelectedSize) {
-      params.set("length", String(parsedSelectedSize.length))
-      params.set("width", String(parsedSelectedSize.width))
-      params.set("height", String(parsedSelectedSize.height))
+    if (selectedSizeVariant) {
+      params.set("length", String(selectedSizeVariant.length))
+      params.set("width", String(selectedSizeVariant.width))
+      params.set("height", String(selectedSizeVariant.height))
     }
 
     const fetchVariantImages = async () => {
@@ -254,19 +287,92 @@ export function ProductConfigurator({
     return () => {
       isMounted = false
     }
-  }, [productId, selectedFabric, parsedSelectedSize, variantImageKey, variantImageCache])
+  }, [productId, selectedFabric, selectedSizeVariant, variantImageKey, variantImageCache])
+
+  const customDimensionsValid =
+    Number(customLength) >= 60 && Number(customLength) <= 90 &&
+    Number(customWidth) >= 20 && Number(customWidth) <= 90 &&
+    Number(customHeight) >= 4 && Number(customHeight) <= 10
+  const pricingLength = useCustomDimensions
+    ? Number(customLength)
+    : Number(selectedSizeVariant?.length || 0)
+  const pricingWidth = useCustomDimensions
+    ? Number(customWidth)
+    : Number(selectedSizeVariant?.width || 0)
+  const areaInSqMeters = (pricingLength * pricingWidth) / 1550
+  const calculatedFabricExtraCost = Math.round(areaInSqMeters * costPerSqMeter)
+  const inventorySelection = inventory.find(
+    (entry) => entry.sizeVariantId === selectedSizeVariantId && entry.fabricVariantId === selectedFabricVariant?.fabricVariantId,
+  )
+  const customPrice = hasCustomSizeUnitCost && customDimensionsValid
+    ? Number(customLength) * Number(customWidth) * Number(customHeight) * Number(customSizeUnitCost) + calculatedFabricExtraCost
+    : 0
+  const price = isMattressProduct
+    ? useCustomDimensions
+      ? customPrice
+      : selectedSizeVariant
+        ? Number(
+            sizeVariants.length > 0 && fabricVariants.length > 0
+              ? selectedSizeVariant.basePrice
+              : selectedVariant?.price ?? selectedSizeVariant.basePrice,
+          ) + calculatedFabricExtraCost
+        : 0
+    : Number(
+        selectedFabricVariant?.basePrice ??
+          selectedVariant?.price ??
+          fallbackVariantByFabric?.price ??
+          product.price,
+      )
+  const selectedStock = useCustomDimensions
+    ? undefined
+    : isMattressProduct
+      ? inventorySelection?.stock ?? selectedVariant?.stock
+      : selectedFabricVariant?.stock ?? fallbackVariantByFabric?.stock
+  const hasSufficientStock = selectedStock === undefined || selectedStock >= quantity
+  const canAddToCart =
+    (isMattressProduct
+      ? useCustomDimensions
+        ? hasCustomSizeUnitCost && customDimensionsValid
+        : Boolean(selectedSizeVariant)
+      : Number.isFinite(price) && price >= 0) &&
+    Boolean(selectedFabricVariant) &&
+    hasSufficientStock
+  const totalPrice = price * quantity
 
   const handleAddToCart = async () => {
     if (!canAddToCart) return
 
-    const finalSize = useCustomDimensions ? customSizeLabel : selectedSize
+    const finalSizeVariant = useCustomDimensions ? null : selectedSizeVariant
+    const finalSize = !isMattressProduct
+      ? "Standard"
+      : useCustomDimensions
+        ? `Custom (${customSizeLabel})`
+        : `${finalSizeVariant?.sizeLabel || ""} (${finalSizeVariant?.length}" × ${finalSizeVariant?.width}" × ${finalSizeVariant?.height}")`
+    const fabricRecord = dynamicFabrics.find((fabric) => fabric.id === selectedFabric)
+    const displayFabric = fabricRecord
+      ? fabricRecord.displayName || `${fabricRecord.name || "Fabric"} - ${fabricRecord.fabricColour || fabricRecord.name || "Colour"}`
+      : `Fabric - ${selectedFabric}`
     const item: CartItem = {
       id: `${product.id}-${finalSize}-${Date.now()}`,
       productId: String(product.id),
       name: product.name,
       image: productImages[0],
       size: finalSize,
-      fabric: selectedFabric || selectedVariant?.fabric || undefined,
+      sizeLabel: !isMattressProduct ? "Standard" : finalSizeVariant?.sizeLabel || "Custom",
+      ...(isMattressProduct
+        ? {
+            dimensions: {
+              length: useCustomDimensions ? Number(customLength) : Number(finalSizeVariant?.length),
+              width: useCustomDimensions ? Number(customWidth) : Number(finalSizeVariant?.width),
+              height: useCustomDimensions ? Number(customHeight) : Number(finalSizeVariant?.height),
+            },
+          }
+        : {}),
+      fabric: displayFabric,
+      fabricId: selectedFabric,
+      sku: inventorySelection?.sku || selectedVariant?.sku || selectedFabricVariant?.sku || fallbackVariantByFabric?.sku,
+      fabricExtraCost: isMattressProduct ? calculatedFabricExtraCost : 0,
+      isCustomSize: useCustomDimensions,
       quantity,
       price,
     }
@@ -388,97 +494,129 @@ export function ProductConfigurator({
 
             <div>
               <h3 className="text-3xl font-medium text-foreground mb-3">{product.name}</h3>
-              <h4 className="text-2xl font-medium text-foreground mb-4">Dimensions </h4>
+              {isMattressProduct && (
+                <h4 className="text-2xl font-medium text-foreground mb-4">Dimensions</h4>
+              )}
               <div className="space-y-6">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUseCustomDimensions(false)
-                      setSelectedSize("")
-                    }}
-                    className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
-                      !useCustomDimensions
-                        ? "bg-[#EED9C4] text-foreground"
-                        : "bg-gray-200 text-foreground/70 hover:bg-gray-300"
-                    }`}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUseCustomDimensions(true)
-                      setSelectedSize(customSizeLabel)
-                    }}
-                    className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
-                      useCustomDimensions
-                        ? "bg-[#EED9C4] text-foreground"
-                        : "bg-gray-200 text-foreground/70 hover:bg-gray-300"
-                    }`}
-                  >
-                    Custom
-                  </button>
-                </div>
-
-                <div>
-                  {!useCustomDimensions ? (
-                    <>
-                      <label className="text-base font-medium text-foreground mb-2 block">Select Size</label>
-                      <Select value={selectedSize || undefined} onValueChange={setSelectedSize}>
-                    <SelectTrigger className="w-full text-foreground data-placeholder:text-foreground">
-                          <SelectValue placeholder="Select dimensions" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {product.sizes.map((size) => (
-                            <SelectItem key={size.name} value={size.name.split(" - ")[0]}>
-                              {size.name.split(" - ")[0]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </>
-                  ) : (
-                    <>
-                      <label className="text-base font-medium text-foreground mb-2 block">Custom Dimensions (in)</label>
-                      <div className="grid grid-cols-3 gap-3">
-                        <Input
-                          type="number"
-                          min="1"
-                          max="84"
-                          value={customLength}
-                          onChange={(event) => {
-                            setCustomLength(event.target.value)
-                            setSelectedSize(`${event.target.value || "-"}" × ${customWidth || "-"}" × ${customHeight || "-"}"`)
-                          }}
-                          placeholder="Length"
-                        />
-                        <Input
-                          type="number"
-                          min="1"
-                          max="84"
-                          value={customWidth}
-                          onChange={(event) => {
-                            setCustomWidth(event.target.value)
-                            setSelectedSize(`${customLength || "-"}" × ${event.target.value || "-"}" × ${customHeight || "-"}"`)
-                          }}
-                          placeholder="Width"
-                        />
-                        <Input
-                          type="number"
-                          min="1"
-                          max="6"
-                          value={customHeight}
-                          onChange={(event) => {
-                            setCustomHeight(event.target.value)
-                            setSelectedSize(`${customLength || "-"}" × ${customWidth || "-"}" × ${event.target.value || "-"}"`)
-                          }}
-                          placeholder="Height"
-                        />
+                {isMattressProduct && (
+                  <>
+                    <div>
+                      <label className="text-base font-medium text-foreground mb-2 block">Size</label>
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          ...sizeCategories,
+                          ...(hasCustomSizeUnitCost ? ["Custom"] : []),
+                        ].map((sizeLabel) => {
+                          const isCustom = sizeLabel === "Custom"
+                          const isSelected = isCustom
+                            ? useCustomDimensions
+                            : !useCustomDimensions && selectedSizeCategory === sizeLabel
+                          return (
+                            <button
+                              key={sizeLabel}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                if (isCustom) {
+                                  setUseCustomDimensions(true)
+                                  return
+                                }
+                                const firstSize = standardSizeVariants.find((size) => size.sizeLabel === sizeLabel)
+                                setUseCustomDimensions(false)
+                                setSelectedSizeCategory(sizeLabel)
+                                setSelectedSizeVariantId(firstSize?.sizeVariantId || "")
+                              }}
+                              className={`px-4 py-2 border rounded text-sm font-medium transition-colors ${
+                                isSelected
+                                  ? "border-[#8B5A3C] bg-[#EED9C4] text-foreground"
+                                  : "border-[#D9CFC7] bg-white text-foreground/80 hover:bg-[#F5F1ED]"
+                              }`}
+                            >
+                              {sizeLabel}
+                            </button>
+                          )
+                        })}
                       </div>
-                    </>
-                  )}
-                </div>
+                    </div>
+
+                    <div>
+                      {!useCustomDimensions ? (
+                        <>
+                          <label className="text-base font-medium text-foreground mb-2 block">Dimensions (L × B × H)</label>
+                          <div className="flex flex-wrap gap-2">
+                            {standardSizeVariants
+                              .filter((size) => size.sizeLabel === selectedSizeCategory)
+                              .filter((size, index, list) =>
+                                list.findIndex((entry) =>
+                                  entry.length === size.length && entry.width === size.width && entry.height === size.height,
+                                ) === index,
+                              )
+                              .map((size) => (
+                                <button
+                                  key={size.sizeVariantId}
+                                  type="button"
+                                  aria-pressed={selectedSizeVariantId === size.sizeVariantId}
+                                  onClick={() => setSelectedSizeVariantId(size.sizeVariantId)}
+                                  className={`px-3 py-2 border rounded text-sm transition-colors ${
+                                    selectedSizeVariantId === size.sizeVariantId
+                                      ? "border-[#8B5A3C] bg-[#EED9C4] text-foreground"
+                                      : "border-[#D9CFC7] bg-white text-foreground/80 hover:bg-[#F5F1ED]"
+                                  }`}
+                                >
+                                  {size.length}&quot; × {size.width}&quot; × {size.height}&quot;
+                                </button>
+                              ))}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <label className="text-base font-medium text-foreground mb-2 block">Custom Dimensions (in)</label>
+                          <div className="grid grid-cols-3 gap-3">
+                            <Input
+                              type="number"
+                              min="60"
+                              max="90"
+                              step="0.1"
+                              value={customLength}
+                              onChange={(event) => setCustomLength(event.target.value)}
+                              placeholder="Length"
+                              aria-label="Custom length in inches"
+                            />
+                            <Input
+                              type="number"
+                              min="20"
+                              max="90"
+                              step="0.1"
+                              value={customWidth}
+                              onChange={(event) => setCustomWidth(event.target.value)}
+                              placeholder="Breadth"
+                              aria-label="Custom breadth in inches"
+                            />
+                            <Input
+                              type="number"
+                              min="4"
+                              max="10"
+                              step="0.1"
+                              value={customHeight}
+                              onChange={(event) => setCustomHeight(event.target.value)}
+                              placeholder="Height"
+                              aria-label="Custom height in inches"
+                            />
+                          </div>
+                          <p className="mt-2 text-xs text-foreground/70">Length 60-90 in, Breadth 20-90 in, Height 4-10 in.</p>
+                          {hasCustomDimensions && !customDimensionsValid && (
+                            <p className="mt-1 text-sm text-red-600">Enter dimensions within the allowed ranges.</p>
+                          )}
+                          {customDimensionsValid && (
+                            <p className="mt-2 text-sm font-medium text-foreground">
+                              Custom price: ₹{customPrice.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {availableFabrics.length > 0 && (
                   <div>
@@ -489,19 +627,23 @@ export function ProductConfigurator({
                       </SelectTrigger>
                       <SelectContent>
                         {availableFabrics.map((fabricId) => {
-                          // First check dynamic fabrics from database
                           const dynamicFabric = dynamicFabrics.find((fabric) => fabric.id === fabricId)
-                          // Fallback to static fabrics
-                          const fabricOption = dynamicFabric || fabricOptions.find((fabric) => fabric.id === fabricId)
                           return (
                             <SelectItem key={fabricId} value={fabricId}>
                               <span className="flex items-center gap-2">
-                                <img
-                                  src={fabricOption?.image || "/placeholder.svg"}
-                                  alt={fabricOption?.name || fabricId}
-                                  className="h-6 w-6 rounded object-cover"
-                                />
-                                <span>{fabricOption?.name || fabricId}</span>
+                                {dynamicFabric?.image && (
+                                  <img
+                                    src={dynamicFabric.image}
+                                    alt={dynamicFabric.displayName}
+                                    className="h-6 w-6 rounded object-cover"
+                                  />
+                                )}
+                                <span>
+                                  {dynamicFabric?.displayName ||
+                                    (dynamicFabric
+                                      ? `${dynamicFabric.name} - ${dynamicFabric.fabricColour || dynamicFabric.name}`
+                                      : `Fabric - ${fabricId}`)}
+                                </span>
                               </span>
                             </SelectItem>
                           )
@@ -551,9 +693,9 @@ export function ProductConfigurator({
               <span className="text-sm font-normal text-foreground/70"> (inclusive of all taxes)</span>
             </p>
           </div>
-          {selectedVariant && !hasSufficientStock && (
+          {selectedStock !== undefined && !hasSufficientStock && (
             <p className="text-sm text-red-600">
-              Only {selectedVariant.stock} left in stock for this selection.
+              Only {selectedStock} left in stock for this selection.
             </p>
           )}
           <Button

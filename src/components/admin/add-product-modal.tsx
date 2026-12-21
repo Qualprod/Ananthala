@@ -12,13 +12,17 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import type {
   ProductFormData,
   ProductVariant,
+  ProductSizeVariantInput,
+  ProductFabricVariantInput,
+  ProductInventoryInput,
   ProductDetailSectionInput,
   HamperItemInput,
   HamperItemVariantInput,
 } from "@/types/product"
-import { fabricOptions } from "@/data/fabric"
 import { toast } from "@/hooks/use-toast"
 import { FabricSelector } from "@/components/admin/fabric-selector"
+import type { FabricDto } from "@/lib/fabric"
+import { isMattressCategory } from "@/lib/product-configuration"
 
 interface AddProductModalProps {
   isOpen: boolean
@@ -47,12 +51,40 @@ interface EditableProduct {
   category: string
   subCategory?: string
   productRole?: "normal" | "complementary"
+  primaryImage?: string
   imageUrls: string[]
   hamperPrice?: number
   hamperFabric?: string
   hamperFabricOptions?: string[]
+  sizeVariants?: Array<{
+    sizeVariantId: string
+    sizeLabel: "Single" | "Queen" | "King" | "Double"
+    weight: number
+    length: number
+    width: number
+    height: number
+    basePrice: number
+  }>
+  fabricVariants?: Array<{
+    fabricVariantId: string
+    fabric: string
+    extraCost: number
+    basePrice?: number
+    sku?: string
+    stock?: number
+  }>
+  inventory?: Array<{
+    sizeVariantId: string
+    fabricVariantId: string
+    sku: string
+    stock: number
+  }>
+  customSizeUnitCost?: number
   variants: Array<{
     variantId?: string
+    sizeVariantId?: string
+    fabricVariantId?: string
+    sku?: string
     sizeLabel?: string
     weight: number
     dimensions?: {
@@ -110,6 +142,29 @@ const createEmptyFormData = (): ProductFormData => ({
     hamperPrice: "",
     hamperFabric: "",
     hamperFabricOptions: [],
+    sizeVariants: [
+      {
+        id: crypto.randomUUID(),
+        sizeLabel: "Single",
+        weight: "",
+        length: "",
+        width: "",
+        height: "",
+        basePrice: "",
+      },
+    ],
+    fabricVariants: [
+      {
+        id: crypto.randomUUID(),
+        fabric: "",
+        extraCost: "0",
+        basePrice: "",
+        sku: "",
+        stock: "0",
+      },
+    ],
+    inventory: [],
+    customSizeUnitCost: "",
     variants: [
       {
         id: crypto.randomUUID(),
@@ -130,6 +185,18 @@ const createEmptyFormData = (): ProductFormData => ({
     hamperItems: [],
   })
 
+  const getExistingProductImages = (product: EditableProduct): string[] =>
+    Array.from(
+      new Set(
+        [
+          ...(product.imageUrls || []),
+          ...(product.primaryImage ? [product.primaryImage] : []),
+          ...(product.colorOptions || []).flatMap((option) => option.imageUrls || []),
+          ...(product.variants || []).flatMap((variant) => variant.imageUrls || []),
+        ].filter((url): url is string => typeof url === "string" && !!url.trim()),
+      ),
+    ).slice(0, 6)
+
 export default function AddProductModal({
   isOpen,
   onClose,
@@ -142,7 +209,60 @@ export default function AddProductModal({
   const [productImages, setProductImages] = useState<ProductImage[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [fabricDisplayNames, setFabricDisplayNames] = useState<Record<string, string>>({})
+  const [fabricUnitCosts, setFabricUnitCosts] = useState<Record<string, number>>({})
   const isEditMode = mode === "edit" && !!productToEdit
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/fabrics")
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data?.message || "Failed to fetch fabrics")
+        return data
+      })
+      .then((data) => {
+        if (!active) return
+        if (!data.success || !Array.isArray(data.fabrics)) {
+          throw new Error(data?.message || "Invalid fabrics response")
+        }
+        setFabricDisplayNames((previous) => ({
+          ...previous,
+          ...Object.fromEntries(
+            data.fabrics.map(
+              (fabric: FabricDto) => [
+                fabric.fabricId || fabric.id,
+                fabric.displayName || `${fabric.fabricName || fabric.name || "Fabric"} - ${fabric.fabricColour || "Colour"}`,
+              ],
+            ),
+          ),
+        }))
+        setFabricUnitCosts(
+          Object.fromEntries(
+            data.fabrics.map((fabric: FabricDto) => {
+              const cost = Number(fabric.costPerSqMeter ?? 0)
+              return [fabric.fabricId || fabric.id, Number.isFinite(cost) && cost >= 0 ? cost : 0]
+            }),
+          ),
+        )
+      })
+      .catch((error) => console.error("Error loading fabric labels:", error))
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleFabricAdded = (fabric: FabricDto) => {
+    const fabricId = fabric.fabricId || fabric.id
+    setFabricDisplayNames((previous) => ({
+      ...previous,
+      [fabricId]: fabric.displayName,
+    }))
+    setFabricUnitCosts((previous) => ({
+      ...previous,
+      [fabricId]: Number(fabric.costPerSqMeter) || 0,
+    }))
+  }
 
   const getVariantImageCount = (variant: ProductVariant) =>
     (variant.imageUrls?.length || 0) + (variant.imageFiles?.length || 0)
@@ -187,7 +307,22 @@ export default function AddProductModal({
   }
 
   const handleRemoveImage = (imageId: string) => {
+    const imageToRemove = productImages.find((image) => image.id === imageId)
     setProductImages((prev) => prev.filter((img) => img.id !== imageId))
+    if (!imageToRemove?.existingUrl) return
+
+    const removedUrl = imageToRemove.existingUrl
+    setFormData((previous) => ({
+      ...previous,
+      fabricVariants: previous.fabricVariants.map((variant) => ({
+        ...variant,
+        imageUrls: (variant.imageUrls || []).filter((url) => url !== removedUrl),
+      })),
+      variants: previous.variants.map((variant) => ({
+        ...variant,
+        imageUrls: (variant.imageUrls || []).filter((url) => url !== removedUrl),
+      })),
+    }))
   }
 
   const handleInputChange = (field: keyof ProductFormData, value: string) => {
@@ -218,6 +353,124 @@ export default function AddProductModal({
       variants: prev.variants.map((variant) => (variant.id === variantId ? { ...variant, [field]: value } : variant)),
     }))
   }
+
+  const handleSizeVariantChange = (
+    variantId: string,
+    field: keyof ProductSizeVariantInput,
+    value: string,
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      sizeVariants: prev.sizeVariants.map((variant) =>
+        variant.id === variantId ? { ...variant, [field]: value } : variant,
+      ),
+    }))
+  }
+
+  const handleFabricVariantChange = (
+    variantId: string,
+    field: keyof ProductFabricVariantInput,
+    value: string,
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      fabricVariants: prev.fabricVariants.map((variant) =>
+        variant.id === variantId ? { ...variant, [field]: value } : variant,
+      ),
+    }))
+  }
+
+  const handleInventoryChange = (
+    sizeVariantId: string,
+    fabricVariantId: string,
+    field: keyof ProductInventoryInput,
+    value: string,
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((entry) =>
+        entry.sizeVariantId === sizeVariantId && entry.fabricVariantId === fabricVariantId
+          ? { ...entry, [field]: value }
+          : entry,
+      ),
+    }))
+  }
+
+  const addSizeVariant = () => {
+    setFormData((prev) => ({
+      ...prev,
+      sizeVariants: [
+        ...prev.sizeVariants,
+        {
+          id: crypto.randomUUID(),
+          sizeLabel: "Single",
+          weight: "",
+          length: "",
+          width: "",
+          height: "",
+          basePrice: "",
+        },
+      ],
+    }))
+  }
+
+  const addFabricVariant = () => {
+    setFormData((prev) => ({
+      ...prev,
+      fabricVariants: [
+        ...prev.fabricVariants,
+        { id: crypto.randomUUID(), fabric: "", extraCost: "0", basePrice: "", sku: "", stock: "0" },
+      ],
+    }))
+  }
+
+  const removeSizeVariant = (variantId: string) => {
+    if (formData.sizeVariants.length <= 1) return
+    setFormData((prev) => ({
+      ...prev,
+      sizeVariants: prev.sizeVariants.filter((variant) => variant.id !== variantId),
+      inventory: prev.inventory.filter((entry) => entry.sizeVariantId !== variantId),
+    }))
+  }
+
+  const removeFabricVariant = (variantId: string) => {
+    if (formData.fabricVariants.length <= 1) return
+    setFormData((prev) => ({
+      ...prev,
+      fabricVariants: prev.fabricVariants.filter((variant) => variant.id !== variantId),
+      inventory: prev.inventory.filter((entry) => entry.fabricVariantId !== variantId),
+    }))
+  }
+
+  useEffect(() => {
+    if (formData.productType !== "single" || !isMattressCategory(formData.category)) return
+    setFormData((prev) => {
+      const standardSizes = prev.sizeVariants.filter((size) => size.sizeLabel !== "Custom")
+      const currentInventory = new Map(
+        prev.inventory.map((entry) => [`${entry.sizeVariantId}::${entry.fabricVariantId}`, entry]),
+      )
+      const inventory = standardSizes.flatMap((size) =>
+        prev.fabricVariants.map((fabric) => {
+          const key = `${size.id}::${fabric.id}`
+          return (
+            currentInventory.get(key) || {
+              sizeVariantId: size.id,
+              fabricVariantId: fabric.id,
+              sku: `SKU-${size.id.slice(0, 6)}-${fabric.id.slice(0, 6)}`,
+              stock: "0",
+            }
+          )
+        }),
+      )
+      if (
+        inventory.length === prev.inventory.length &&
+        inventory.every((entry, index) => entry === prev.inventory[index])
+      ) {
+        return prev
+      }
+      return { ...prev, inventory }
+    })
+  }, [formData.productType, formData.category, formData.sizeVariants, formData.fabricVariants])
 
   const handleVariantImageChange = (variantId: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -584,36 +837,88 @@ export default function AddProductModal({
     }
 
     if (formData.productType === "single") {
-      const hasAllVariantFabrics = formData.variants.every((variant) => !!variant.fabric?.trim())
-      if (!hasAllVariantFabrics) {
-        setSubmitError("Please select fabric for all variants before uploading images")
+      const hasMattressDimensions = isMattressCategory(formData.category)
+      const standardSizeVariants = formData.sizeVariants.filter((variant) => variant.sizeLabel !== "Custom")
+      const customSizeRequested = formData.sizeVariants.some((variant) => variant.sizeLabel === "Custom")
+      const hasCustomSizeCostValue = formData.customSizeUnitCost.trim() !== ""
+      const customSizeCost = Number(formData.customSizeUnitCost)
+      if (productImages.length === 0) {
+        setSubmitError("Please upload at least one product image")
         setIsSubmitting(false)
         return
       }
-      const missingVariantIndex = formData.variants.findIndex((variant) => getVariantImageCount(variant) === 0)
-      if (missingVariantIndex !== -1) {
-        const missingVariant = formData.variants[missingVariantIndex]
-        const fabricLabel = (missingVariant?.fabric || "").trim()
-        const variantLabel = `Variant ${missingVariantIndex + 1}${fabricLabel ? ` (${fabricLabel})` : ""}`
-        const errorMessage = `Please upload at least one image for ${variantLabel}`
-        setSubmitError(errorMessage)
-        alert(errorMessage)
+      if ((hasMattressDimensions && standardSizeVariants.length === 0) || formData.fabricVariants.length === 0) {
+        setSubmitError(
+          hasMattressDimensions
+            ? "Add at least one size and one fabric variant."
+            : "Add at least one fabric variant.",
+        )
         setIsSubmitting(false)
         return
       }
-    }
-
-    if (
-      formData.productType === "single" &&
-      formData.variants.some((variant) => !variant.fabric?.trim())
-    ) {
-      setSubmitError("Please select fabric for all variants")
-      setIsSubmitting(false)
-      return
+      const invalidSize = hasMattressDimensions && standardSizeVariants.find((variant) => {
+        const weight = Number(variant.weight)
+        const length = Number(variant.length)
+        const width = Number(variant.width)
+        const height = Number(variant.height)
+        const basePrice = Number(variant.basePrice)
+        return (
+          !variant.sizeLabel ||
+          !Number.isFinite(weight) || weight <= 0 ||
+          !Number.isFinite(length) || length < 60 || length > 90 ||
+          !Number.isFinite(width) || width < 20 || width > 90 ||
+          !Number.isFinite(height) || height < 4 || height > 10 ||
+          !Number.isFinite(basePrice) || basePrice < 0
+        )
+      })
+      if (invalidSize) {
+        setSubmitError("Enter a weight greater than 0 kg, valid dimensions (Length 60-90 in, Breadth 20-90 in, Height 4-10 in), and a valid base price.")
+        setIsSubmitting(false)
+        return
+      }
+      if (formData.fabricVariants.some((variant) => !variant.fabric.trim())) {
+        setSubmitError("Select a fabric for each fabric variant.")
+        setIsSubmitting(false)
+        return
+      }
+      if (
+        hasMattressDimensions &&
+        formData.inventory.some((entry) => !entry.sku.trim() || !Number.isInteger(Number(entry.stock)) || Number(entry.stock) < 0)
+      ) {
+        setSubmitError("Enter a SKU and non-negative whole-number stock for every size and fabric combination.")
+        setIsSubmitting(false)
+        return
+      }
+      if (
+        hasMattressDimensions &&
+        ((customSizeRequested && (!Number.isFinite(customSizeCost) || customSizeCost <= 0)) ||
+          (!customSizeRequested &&
+            hasCustomSizeCostValue &&
+            (!Number.isFinite(customSizeCost) || customSizeCost < 0)))
+      ) {
+        setSubmitError("Custom size cost must be non-negative and greater than zero when Custom sizing is enabled.")
+        setIsSubmitting(false)
+        return
+      }
+      if (
+        !hasMattressDimensions &&
+        formData.fabricVariants.some((variant) =>
+          !Number.isFinite(Number(variant.basePrice)) ||
+          Number(variant.basePrice) < 0 ||
+          !variant.sku.trim() ||
+          !Number.isInteger(Number(variant.stock)) ||
+          Number(variant.stock) < 0,
+        )
+      ) {
+        setSubmitError("Enter a valid base price, SKU, and non-negative whole-number stock for each fabric.")
+        setIsSubmitting(false)
+        return
+      }
     }
 
     try {
       const formDataToSend = new FormData()
+      const hasMattressDimensions = isMattressCategory(formData.category)
       const cleanedDetailSections = formData.detailSections
         .map((section) => {
           const imageKey = section.imageFile ? `detailSectionImage_${section.id}` : ""
@@ -662,22 +967,45 @@ export default function AddProductModal({
       const cleanedVariants =
         formData.productType === "hamper"
           ? []
-          : formData.variants.map((variant) => {
-              const imageKeys = (variant.imageFiles || []).map((_, index) => `variantImage_${variant.id}_${index}`)
-              return {
-                id: variant.id,
-                sizeLabel: variant.sizeLabel,
-                weight: variant.weight,
-                length: variant.length,
-                width: variant.width,
-                height: variant.height,
-                fabric: variant.fabric,
-                price: variant.price,
-                stock: variant.stock,
-                imageUrls: variant.imageUrls || [],
-                imageKeys,
-              }
-            })
+          : hasMattressDimensions
+            ? formData.sizeVariants.filter((size) => size.sizeLabel !== "Custom").flatMap((size) =>
+                formData.fabricVariants.map((fabric) => {
+                  const inventory = formData.inventory.find(
+                    (entry) => entry.sizeVariantId === size.id && entry.fabricVariantId === fabric.id,
+                  )
+                  return {
+                    id: `${size.id}-${fabric.id}`,
+                    sizeVariantId: size.id,
+                    fabricVariantId: fabric.id,
+                    sku: inventory?.sku || "",
+                    sizeLabel: size.sizeLabel,
+                    weight: Number(size.weight),
+                    length: Number(size.length),
+                    width: Number(size.width),
+                    height: Number(size.height),
+                    fabric: fabric.fabric,
+                    price: Number(size.basePrice),
+                    stock: Number(inventory?.stock || 0),
+                    imageUrls: fabric.imageUrls || [],
+                    imageKeys: [],
+                  }
+                }),
+              )
+            : formData.fabricVariants.map((fabric) => ({
+                id: fabric.id,
+                fabricVariantId: fabric.id,
+                sku: fabric.sku.trim(),
+                sizeLabel: "Standard",
+                weight: 0,
+                length: 0,
+                width: 0,
+                height: 0,
+                fabric: fabric.fabric,
+                price: Number(fabric.basePrice),
+                stock: Number(fabric.stock),
+                imageUrls: fabric.imageUrls || [],
+                imageKeys: [],
+              }))
 
       formDataToSend.append("productType", formData.productType)
       formDataToSend.append("productRole", formData.productRole || "normal")
@@ -696,6 +1024,58 @@ export default function AddProductModal({
       }
       formDataToSend.append("detailSections", JSON.stringify(cleanedDetailSections))
       formDataToSend.append("hamperItems", JSON.stringify(cleanedHamperItems))
+      formDataToSend.append(
+        "sizeVariants",
+        JSON.stringify(
+          formData.productType === "single" && hasMattressDimensions
+            ? formData.sizeVariants.filter((variant) => variant.sizeLabel !== "Custom").map((variant) => ({
+                sizeVariantId: variant.id,
+                sizeLabel: variant.sizeLabel,
+                weight: Number(variant.weight),
+                length: Number(variant.length),
+                width: Number(variant.width),
+                height: Number(variant.height),
+                basePrice: Number(variant.basePrice),
+              }))
+            : [],
+        ),
+      )
+      formDataToSend.append(
+        "fabricVariants",
+        JSON.stringify(
+          formData.productType === "single"
+            ? formData.fabricVariants.map((variant) => ({
+                fabricVariantId: variant.id,
+                fabric: variant.fabric,
+                extraCost: 0,
+                ...(!hasMattressDimensions
+                  ? {
+                      basePrice: Number(variant.basePrice),
+                      sku: variant.sku.trim(),
+                      stock: Number(variant.stock),
+                    }
+                  : {}),
+              }))
+            : [],
+        ),
+      )
+      formDataToSend.append(
+        "inventory",
+        JSON.stringify(
+          formData.productType === "single" && hasMattressDimensions
+            ? formData.inventory.map((entry) => ({
+                sizeVariantId: entry.sizeVariantId,
+                fabricVariantId: entry.fabricVariantId,
+                sku: entry.sku.trim(),
+                stock: Number(entry.stock),
+              }))
+            : [],
+        ),
+      )
+      formDataToSend.append(
+        "customSizeUnitCost",
+        formData.productType === "single" && hasMattressDimensions ? formData.customSizeUnitCost : "0",
+      )
       const existingImageUrls = productImages
         .map((img) => img.existingUrl)
         .filter((url): url is string => typeof url === "string" && !!url.trim())
@@ -856,9 +1236,117 @@ export default function AddProductModal({
         imagePreviews: [],
       }
     })
+    const sizeCategory = (value?: string): "Single" | "Queen" | "King" | "Double" =>
+      ["Single", "Queen", "King", "Double"].includes(value || "")
+        ? (value as "Single" | "Queen" | "King" | "Double")
+        : "Single"
+    const legacySizeIds = new Map<string, string>()
+    const mappedSizeVariants =
+      productToEdit.sizeVariants?.length
+        ? productToEdit.sizeVariants.map((variant) => {
+            const legacyWeight = (productToEdit.variants || []).find((legacyVariant) => {
+              const length = legacyVariant.dimensions?.length ?? legacyVariant.length
+              const width = legacyVariant.dimensions?.width ?? legacyVariant.width
+              const height = legacyVariant.dimensions?.height ?? legacyVariant.height
+              const matchesSize =
+                legacyVariant.sizeVariantId === variant.sizeVariantId ||
+                (length === variant.length && width === variant.width && height === variant.height)
+              return matchesSize && Number(legacyVariant.weight) > 0
+            })?.weight
+            return {
+              id: variant.sizeVariantId,
+              sizeLabel: sizeCategory(variant.sizeLabel),
+              weight: String(Number(variant.weight) > 0 ? variant.weight : legacyWeight ?? ""),
+              length: String(variant.length),
+              width: String(variant.width),
+              height: String(variant.height),
+              basePrice: String(variant.basePrice),
+            }
+          })
+        : (productToEdit.variants || []).reduce<ProductFormData["sizeVariants"]>((result, variant) => {
+            const length = variant.dimensions?.length ?? variant.length ?? 0
+            const width = variant.dimensions?.width ?? variant.width ?? 0
+            const height = variant.dimensions?.height ?? variant.height ?? 0
+            const label = sizeCategory(variant.sizeLabel)
+            const key = `${label}:${length}:${width}:${height}`
+            if (!legacySizeIds.has(key)) {
+              const id = variant.sizeVariantId || crypto.randomUUID()
+              legacySizeIds.set(key, id)
+              result.push({
+                id,
+                sizeLabel: label,
+                weight: String(variant.weight ?? ""),
+                length: String(length),
+                width: String(width),
+                height: String(height),
+                basePrice: String(variant.price ?? 0),
+              })
+            }
+            return result
+          }, [])
+    const mappedFabricVariants =
+      productToEdit.fabricVariants?.length
+        ? productToEdit.fabricVariants.map((variant) => {
+            const legacyVariant = (productToEdit.variants || []).find(
+              (entry) => entry.fabricVariantId === variant.fabricVariantId || entry.fabric === variant.fabric,
+            )
+            return {
+              id: variant.fabricVariantId,
+              fabric: variant.fabric,
+              extraCost: "0",
+              basePrice: String(variant.basePrice ?? legacyVariant?.price ?? ""),
+              sku: variant.sku || legacyVariant?.sku || "",
+              stock: String(variant.stock ?? legacyVariant?.stock ?? 0),
+              imageUrls: colorOptionByFabric.get(variant.fabric || "") || [],
+            }
+          })
+        : Array.from(new Set(
+            (productToEdit.variants || [])
+              .map((variant) => variant.fabric)
+              .filter((fabric): fabric is string => Boolean(fabric)),
+          )).map((fabric) => {
+            const legacyVariant = (productToEdit.variants || []).find((variant) => variant.fabric === fabric)
+            return {
+              id: legacyVariant?.fabricVariantId || crypto.randomUUID(),
+              fabric,
+              extraCost: "0",
+              basePrice: String(legacyVariant?.price ?? ""),
+              sku: legacyVariant?.sku || "",
+              stock: String(legacyVariant?.stock ?? 0),
+              imageUrls: colorOptionByFabric.get(fabric) || [],
+            }
+          })
+    const mappedInventory =
+      isMattressCategory(productToEdit.category)
+        ? productToEdit.inventory?.length
+        ? productToEdit.inventory.map((entry) => ({
+            sizeVariantId: entry.sizeVariantId,
+            fabricVariantId: entry.fabricVariantId,
+            sku: entry.sku || "",
+            stock: String(entry.stock ?? 0),
+          }))
+        : (productToEdit.variants || []).map((variant) => {
+            const length = variant.dimensions?.length ?? variant.length ?? 0
+            const width = variant.dimensions?.width ?? variant.width ?? 0
+            const height = variant.dimensions?.height ?? variant.height ?? 0
+            const sizeId =
+              variant.sizeVariantId ||
+              legacySizeIds.get(`${sizeCategory(variant.sizeLabel)}:${length}:${width}:${height}`) ||
+              ""
+            const fabricId =
+              variant.fabricVariantId ||
+              mappedFabricVariants.find((fabric) => fabric.fabric === variant.fabric)?.id ||
+              ""
+            return {
+              sizeVariantId: sizeId,
+              fabricVariantId: fabricId,
+              sku: variant.sku || `SKU-${sizeId.slice(0, 6)}-${fabricId.slice(0, 6)}`,
+              stock: String(variant.stock ?? 0),
+            }
+          })
+        : []
 
     setFormData({
-      productType: productToEdit.productType === "hamper" ? "hamper" : "single",
       productTitle: productToEdit.productTitle || "",
       description: productToEdit.description || "",
       units: productToEdit.units || "",
@@ -882,6 +1370,14 @@ export default function AddProductModal({
               ),
             )
           : [],
+      sizeVariants: mappedSizeVariants.length
+        ? mappedSizeVariants
+        : createEmptyFormData().sizeVariants,
+      fabricVariants: mappedFabricVariants.length
+        ? mappedFabricVariants
+        : createEmptyFormData().fabricVariants,
+      inventory: mappedInventory,
+      customSizeUnitCost: String(productToEdit.customSizeUnitCost ?? 0),
       variants:
         mappedVariants.length > 0
           ? mappedVariants
@@ -934,7 +1430,7 @@ export default function AddProductModal({
     })
 
     setProductImages(
-      (productToEdit.imageUrls || []).map((url) => ({
+      getExistingProductImages(productToEdit).map((url) => ({
         id: crypto.randomUUID(),
         preview: url,
         existingUrl: url,
@@ -1105,6 +1601,7 @@ export default function AddProductModal({
                   <FabricSelector
                     value={formData.hamperFabric || ""}
                     onValueChange={(value) => handleInputChange("hamperFabric", value)}
+                    onFabricAdded={handleFabricAdded}
                     label="Hamper Fabric Picker"
                     htmlFor="hamperFabric"
                     triggerClassName="border-[#D9CFC7] h-11 sm:h-12"
@@ -1124,7 +1621,7 @@ export default function AddProductModal({
                         key={option}
                         className="inline-flex items-center gap-2 rounded-full border border-[#D9CFC7] bg-white px-3 py-1 text-sm text-[#6D4530]"
                       >
-                        {fabricOptions.find((fabric) => fabric.id === option)?.name || option}
+                        {fabricDisplayNames[option] || `Fabric - ${option}`}
                         <button
                           type="button"
                           onClick={() => removeHamperFabricOption(option)}
@@ -1134,6 +1631,51 @@ export default function AddProductModal({
                           <X className="h-3 w-3" />
                         </button>
                       </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {formData.productType === "single" && (
+                <div className="space-y-4 sm:space-y-5">
+                  <div className="flex items-center justify-between border-b border-[#D9CFC7] pb-2">
+                    <h3 className="text-base sm:text-lg font-semibold text-[#6D4530]">Product Images</h3>
+                    <span className="text-xs sm:text-sm text-[#8B5A3C]/70">{productImages.length}/6 images</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                    {productImages.length < 6 && (
+                      <label
+                        htmlFor="productImagesUpload"
+                        className="border-2 border-dashed border-[#D9CFC7] rounded-lg aspect-square flex flex-col items-center justify-center cursor-pointer hover:border-[#8B5A3C] hover:bg-[#F5F1ED]/50 transition-colors"
+                      >
+                        <Upload className="h-6 w-6 sm:h-8 sm:w-8 text-[#8B5A3C]/50 mb-2" />
+                        <p className="text-[10px] sm:text-xs font-medium text-[#8B5A3C] text-center px-1">Click to Upload</p>
+                        <p className="text-[9px] sm:text-[10px] text-[#8B5A3C]/70 mt-1">(Max 25 MB each)</p>
+                        <input
+                          id="productImagesUpload"
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={handleImageUpload}
+                        />
+                      </label>
+                    )}
+                    {productImages.map((image) => (
+                      <div key={image.id} className="relative aspect-square group">
+                        <img
+                          src={image.preview || "/placeholder.svg"}
+                          alt="Product preview"
+                          className="w-full h-full object-cover rounded-lg border border-[#D9CFC7]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(image.id)}
+                          className="absolute -top-2 -right-2 bg-red-500 hover:bg-red-600 text-white rounded-full p-1 sm:p-1.5 shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label="Remove product image"
+                        >
+                          <X className="h-3 w-3 sm:h-4 sm:w-4" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -1551,6 +2093,7 @@ export default function AddProductModal({
                                       onValueChange={(value) =>
                                         handleHamperItemVariantChange(item.id, variant.id, "fabric", value)
                                       }
+                                      onFabricAdded={handleFabricAdded}
                                       label="Fabric"
                                       htmlFor={`hamper-variant-fabric-${variant.id}`}
                                       triggerClassName="h-10 bg-white border-[#D9CFC7] text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-sm font-semibold"
@@ -1713,8 +2256,262 @@ export default function AddProductModal({
             </div>
           )}
 
-          {/* Product Variants */}
+          <div className="space-y-4 sm:space-y-5">
+            <h3 className="text-base sm:text-lg font-semibold text-[#6D4530] border-b border-[#D9CFC7] pb-2">
+              Category
+            </h3>
+            <div className="space-y-2">
+              <Label htmlFor="category" className="text-sm sm:text-base text-[#6D4530]">
+                Product Category*
+              </Label>
+              <Select value={formData.category} onValueChange={(value) => handleInputChange("category", value)}>
+                <SelectTrigger className="border-[#D9CFC7] h-10 sm:h-11">
+                  <SelectValue placeholder="Select a category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="joy">joy</SelectItem>
+                  <SelectItem value="bliss">Bliss</SelectItem>
+                  <SelectItem value="grace">grace</SelectItem>
+                  <SelectItem value="mattress">Mattress</SelectItem>
+                  <SelectItem value="pillow">Pillow</SelectItem>
+                  <SelectItem value="bedding">Bedding</SelectItem>
+                  <SelectItem value="bedsheet">Bedsheet</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
           {formData.productType === "single" && (
+            <div className="space-y-6">
+              {isMattressCategory(formData.category) && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[#D9CFC7] pb-2">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-semibold text-[#6D4530]">Size Variants</h3>
+                    <p className="text-xs sm:text-sm text-[#8B5A3C]/70">Dimensions and base price before fabric cost</p>
+                  </div>
+                  <Button type="button" onClick={addSizeVariant} size="sm" className="bg-[#6D4530] text-white">
+                    <Plus className="h-4 w-4 mr-2" /> Add Size
+                  </Button>
+                </div>
+                {formData.sizeVariants.map((variant, index) => (
+                  <div key={variant.id} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 rounded-lg border border-[#D9CFC7] p-4">
+                    <div className="space-y-2">
+                      <Label htmlFor={`size-category-${variant.id}`}>Size Category</Label>
+                      <Select
+                        value={variant.sizeLabel}
+                        onValueChange={(value) => handleSizeVariantChange(variant.id, "sizeLabel", value)}
+                      >
+                        <SelectTrigger id={`size-category-${variant.id}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {["Single", "Queen", "King", "Double", "Custom"].map((size) => (
+                            <SelectItem key={size} value={size}>{size}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {variant.sizeLabel === "Custom" ? (
+                      <p className="sm:col-span-1 xl:col-span-6 self-center text-sm text-[#8B5A3C]/70">
+                        Customers enter custom dimensions; pricing uses the custom cubic-inch cost below.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="space-y-2">
+                          <Label htmlFor={`weight-${variant.id}`}>Weight (kg)*</Label>
+                          <Input
+                            id={`weight-${variant.id}`}
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            value={variant.weight}
+                            onChange={(event) => handleSizeVariantChange(variant.id, "weight", event.target.value)}
+                            required
+                          />
+                        </div>
+                        {([
+                          ["length", "Length (in)", "60", "90"],
+                          ["width", "Breadth (in)", "20", "90"],
+                          ["height", "Height (in)", "4", "10"],
+                        ] as const).map(([field, label, min, max]) => (
+                          <div key={field} className="space-y-2">
+                            <Label htmlFor={`${field}-${variant.id}`}>{label}</Label>
+                            <Input
+                              id={`${field}-${variant.id}`}
+                              type="number"
+                              step="0.1"
+                              min={min}
+                              max={max}
+                              value={variant[field]}
+                              onChange={(event) => handleSizeVariantChange(variant.id, field, event.target.value)}
+                              required
+                            />
+                          </div>
+                        ))}
+                        <div className="space-y-2">
+                          <Label htmlFor={`base-price-${variant.id}`}>Base Price (₹)</Label>
+                          <Input
+                            id={`base-price-${variant.id}`}
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={variant.basePrice}
+                            onChange={(event) => handleSizeVariantChange(variant.id, "basePrice", event.target.value)}
+                            required
+                          />
+                        </div>
+                      </>
+                    )}
+                    <div className="flex items-end">
+                      <Button type="button" variant="ghost" disabled={formData.sizeVariants.length <= 1} onClick={() => removeSizeVariant(variant.id)} className="text-red-600">
+                        <Trash2 className="h-4 w-4 mr-2" /> Remove {index + 1}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <p className="text-xs text-[#8B5A3C]/70">
+                  Allowed dimensions: Length 60-90 in, Breadth 20-90 in, Height 4-10 in.
+                </p>
+              </section>
+              )}
+
+              <section className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[#D9CFC7] pb-2">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-semibold text-[#6D4530]">Fabric Variants</h3>
+                    <p className="text-xs sm:text-sm text-[#8B5A3C]/70">
+                      {isMattressCategory(formData.category)
+                        ? "Fabric cost is calculated from its surface-area rate"
+                        : "Set a base price, SKU, and stock for each fabric"}
+                    </p>
+                  </div>
+                  <Button type="button" onClick={addFabricVariant} size="sm" className="bg-[#6D4530] text-white">
+                    <Plus className="h-4 w-4 mr-2" /> Add Fabric
+                  </Button>
+                </div>
+                {formData.fabricVariants.map((variant, index) => (
+                  <div
+                    key={variant.id}
+                    className={`grid grid-cols-1 gap-3 rounded-lg border border-[#D9CFC7] p-4 ${
+                      isMattressCategory(formData.category) ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-5"
+                    }`}
+                  >
+                    <FabricSelector
+                      value={variant.fabric}
+                      onValueChange={(value) => handleFabricVariantChange(variant.id, "fabric", value)}
+                      onFabricAdded={handleFabricAdded}
+                      label={`Fabric ${index + 1}`}
+                      htmlFor={`fabric-variant-${variant.id}`}
+                    />
+                    {isMattressCategory(formData.category) ? (
+                      <div className="space-y-2">
+                        <Label>Cost per sq. meter (₹)</Label>
+                        <div className="flex h-10 items-center rounded-md border border-[#D9CFC7] bg-[#F5F1ED] px-3 text-sm text-[#6D4530]">
+                          ₹{(fabricUnitCosts[variant.fabric] ?? 0).toLocaleString("en-IN")} / m²
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="space-y-2">
+                          <Label htmlFor={`fabric-price-${variant.id}`}>Base Price (₹)</Label>
+                          <Input
+                            id={`fabric-price-${variant.id}`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={variant.basePrice}
+                            onChange={(event) => handleFabricVariantChange(variant.id, "basePrice", event.target.value)}
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor={`fabric-sku-${variant.id}`}>SKU</Label>
+                          <Input
+                            id={`fabric-sku-${variant.id}`}
+                            value={variant.sku}
+                            onChange={(event) => handleFabricVariantChange(variant.id, "sku", event.target.value)}
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor={`fabric-stock-${variant.id}`}>Stock</Label>
+                          <Input
+                            id={`fabric-stock-${variant.id}`}
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={variant.stock}
+                            onChange={(event) => handleFabricVariantChange(variant.id, "stock", event.target.value)}
+                            required
+                          />
+                        </div>
+                      </>
+                    )}
+                    <div className="flex items-end">
+                      <Button type="button" variant="ghost" disabled={formData.fabricVariants.length <= 1} onClick={() => removeFabricVariant(variant.id)} className="text-red-600">
+                        <Trash2 className="h-4 w-4 mr-2" /> Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+              {isMattressCategory(formData.category) && (
+              <>
+              <section className="space-y-4">
+                <h3 className="text-base sm:text-lg font-semibold text-[#6D4530] border-b border-[#D9CFC7] pb-2">Inventory by Size + Fabric</h3>
+                {formData.inventory.map((entry) => {
+                  const size = formData.sizeVariants.find((variant) => variant.id === entry.sizeVariantId)
+                  const fabric = formData.fabricVariants.find((variant) => variant.id === entry.fabricVariantId)
+                  if (!size || !fabric) return null
+                  return (
+                    <div key={`${entry.sizeVariantId}-${entry.fabricVariantId}`} className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-[#D9CFC7] p-4">
+                      <div className="text-sm text-[#6D4530] self-center">
+                        {size.sizeLabel} ({size.length || "-"}" × {size.width || "-"}" × {size.height || "-"}") · {fabricDisplayNames[fabric.fabric] || (fabric.fabric ? `Fabric - ${fabric.fabric}` : "Select fabric")}
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor={`sku-${entry.sizeVariantId}-${entry.fabricVariantId}`}>SKU</Label>
+                        <Input
+                          id={`sku-${entry.sizeVariantId}-${entry.fabricVariantId}`}
+                          value={entry.sku}
+                          onChange={(event) => handleInventoryChange(entry.sizeVariantId, entry.fabricVariantId, "sku", event.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor={`stock-${entry.sizeVariantId}-${entry.fabricVariantId}`}>Stock</Label>
+                        <Input
+                          id={`stock-${entry.sizeVariantId}-${entry.fabricVariantId}`}
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={entry.stock}
+                          onChange={(event) => handleInventoryChange(entry.sizeVariantId, entry.fabricVariantId, "stock", event.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </section>
+
+              <section className="max-w-sm space-y-2">
+                <Label htmlFor="custom-size-unit-cost">Custom Size Cost per 1&quot; × 1&quot; × 1&quot; (₹ / cubic inch)</Label>
+                <Input
+                  id="custom-size-unit-cost"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={formData.customSizeUnitCost}
+                  onChange={(event) => handleInputChange("customSizeUnitCost", event.target.value)}
+                />
+              </section>
+              </>
+              )}
+            </div>
+          )}
+
+          {/* Legacy single-product variant editor is retained only for source compatibility. */}
+          {false && formData.productType === "single" && (
           <div className="space-y-4 sm:space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#D9CFC7] pb-2">
               <div>
@@ -1844,6 +2641,7 @@ export default function AddProductModal({
                       <FabricSelector
                         value={variant.fabric}
                         onValueChange={(value) => handleVariantChange(variant.id, "fabric", value)}
+                        onFabricAdded={handleFabricAdded}
                         label="Fabric"
                         htmlFor={`fabric-${variant.id}`}
                         triggerClassName="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold"
@@ -1972,7 +2770,7 @@ export default function AddProductModal({
                   <div className="bg-white rounded p-3 text-xs sm:text-sm text-[#6D4530] border border-[#D9CFC7]">
                     <strong>Summary:</strong>{" "}
                     {variant.fabric && variant.weight && variant.length && variant.width && variant.height
-                      ? `${fabricOptions.find((fabric) => fabric.id === variant.fabric)?.name || variant.fabric} · ${variant.weight}kg · ${variant.sizeLabel ? `${variant.sizeLabel} ` : ""}${variant.length}"×${variant.width}"×${variant.height}"`
+                      ? `${fabricDisplayNames[variant.fabric] || `Fabric - ${variant.fabric}`} · ${variant.weight}kg · ${variant.sizeLabel ? `${variant.sizeLabel} ` : ""}${variant.length}"×${variant.width}"×${variant.height}"`
                       : "Fill dimensions and fabric"}{" "}
                     {variant.price ? `· ₹${variant.price}` : ""}
                     {variant.stock ? ` · ${variant.stock} in stock` : ""}
@@ -2035,34 +2833,6 @@ export default function AddProductModal({
                 className="pl-12 h-12 bg-white border-[#D9CFC7] text-[#000000] placeholder:text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold mb-3"
                 required
               />
-            </div>
-          </div>
-
-          {/* Category */}
-          <div className="space-y-4 sm:space-y-5">
-            <h3 className="text-base sm:text-lg font-semibold text-[#6D4530] border-b border-[#D9CFC7] pb-2">
-              Category
-            </h3>
-
-            <div className="space-y-2">
-              <Label htmlFor="category" className="text-sm sm:text-base text-[#6D4530]">
-                Product Category*
-              </Label>
-              <Select value={formData.category} onValueChange={(value) => handleInputChange("category", value)}>
-                <SelectTrigger className="border-[#D9CFC7] h-10 sm:h-11">
-                  <SelectValue placeholder="Select a category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="joy">joy</SelectItem>
-                  <SelectItem value="bliss">Bliss</SelectItem>
-                  <SelectItem value="grace">grace</SelectItem>
-                  
-                  <SelectItem value="mattress">Mattress</SelectItem>
-                  <SelectItem value="pillow">Pillow</SelectItem>
-                  <SelectItem value="bedding">Bedding</SelectItem>
-                  <SelectItem value="bedsheet">Bedsheet</SelectItem>
-                </SelectContent>
-              </Select>
             </div>
           </div>
 

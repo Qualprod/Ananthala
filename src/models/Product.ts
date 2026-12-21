@@ -2,6 +2,9 @@ import mongoose, { Schema, models } from "mongoose"
 
 export interface IProductVariant {
   variantId: string
+  sizeVariantId?: string
+  fabricVariantId?: string
+  sku?: string
   sizeLabel?: string
   weight: number // in kg
   length: number // in inches
@@ -11,6 +14,32 @@ export interface IProductVariant {
   price: number
   stock: number
   imageUrls: string[]
+}
+
+export interface IProductSizeVariant {
+  sizeVariantId: string
+  sizeLabel: "Single" | "Queen" | "King" | "Double"
+  weight: number // in kg
+  length: number
+  width: number
+  height: number
+  basePrice: number
+}
+
+export interface IProductFabricVariant {
+  fabricVariantId: string
+  fabric: string
+  extraCost: number
+  basePrice?: number
+  sku?: string
+  stock?: number
+}
+
+export interface IProductInventory {
+  sizeVariantId: string
+  fabricVariantId: string
+  sku: string
+  stock: number
 }
 
 export interface IColorOption {
@@ -56,6 +85,10 @@ export interface IProduct {
   primaryImage?: string
   imageUrls: string[] // Array of Vercel Blob URLs
   variants: IProductVariant[]
+  sizeVariants?: IProductSizeVariant[]
+  fabricVariants?: IProductFabricVariant[]
+  inventory?: IProductInventory[]
+  customSizeUnitCost?: number
   colorOptions?: IColorOption[]
   detailSections?: IProductDetailSection[]
   hamperItems?: IHamperItem[]
@@ -86,6 +119,9 @@ const ProductVariantSchema = new Schema<IProductVariant>(
       type: String,
       required: true,
     },
+    sizeVariantId: String,
+    fabricVariantId: String,
+    sku: { type: String, trim: true },
     sizeLabel: {
       type: String,
       trim: true,
@@ -100,19 +136,19 @@ const ProductVariantSchema = new Schema<IProductVariant>(
       type: Number,
       required: [true, "Length is required"],
       min: [0, "Length must be positive"],
-      max: [84, "Length cannot exceed 84 inches"],
+      max: [90, "Length cannot exceed 90 inches"],
     },
     width: {
       type: Number,
       required: [true, "Width is required"],
       min: [0, "Width must be positive"],
-      max: [84, "Width cannot exceed 84 inches"],
+      max: [90, "Width cannot exceed 90 inches"],
     },
     height: {
       type: Number,
       required: [true, "Height is required"],
       min: [0, "Height must be positive"],
-      max: [6, "Height cannot exceed 6 inches"],
+      max: [10, "Height cannot exceed 10 inches"],
     },
     fabric: {
       type: String,
@@ -224,19 +260,19 @@ const HamperItemSchema = new Schema<IHamperItem>(
               type: Number,
               required: [true, "Hamper item variant length is required"],
               min: [0, "Length must be positive"],
-              max: [84, "Length cannot exceed 84 inches"],
+              max: [90, "Length cannot exceed 90 inches"],
             },
             width: {
               type: Number,
               required: [true, "Hamper item variant width is required"],
               min: [0, "Width must be positive"],
-              max: [84, "Width cannot exceed 84 inches"],
+              max: [90, "Width cannot exceed 90 inches"],
             },
             height: {
               type: Number,
               required: [true, "Hamper item variant height is required"],
               min: [0, "Height must be positive"],
-              max: [6, "Height cannot exceed 6 inches"],
+              max: [10, "Height cannot exceed 10 inches"],
             },
             fabric: {
               type: String,
@@ -359,6 +395,58 @@ const ProductSchema = new Schema<IProduct>(
         },
         message: "At least one product variant is required",
       },
+    },
+    sizeVariants: {
+      type: [
+        new Schema<IProductSizeVariant>(
+          {
+            sizeVariantId: { type: String, required: true },
+            sizeLabel: { type: String, enum: ["Single", "Queen", "King", "Double"], required: true },
+            weight: { type: Number, required: true, min: 0.01 },
+            length: { type: Number, required: true, min: 60, max: 90 },
+            width: { type: Number, required: true, min: 20, max: 90 },
+            height: { type: Number, required: true, min: 4, max: 10 },
+            basePrice: { type: Number, required: true, min: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    fabricVariants: {
+      type: [
+        new Schema<IProductFabricVariant>(
+          {
+            fabricVariantId: { type: String, required: true },
+            fabric: { type: String, required: true, trim: true },
+            extraCost: { type: Number, required: true, min: 0, default: 0 },
+            basePrice: { type: Number, min: 0 },
+            sku: { type: String, trim: true },
+            stock: { type: Number, min: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    inventory: {
+      type: [
+        new Schema<IProductInventory>(
+          {
+            sizeVariantId: { type: String, required: true },
+            fabricVariantId: { type: String, required: true },
+            sku: { type: String, trim: true, required: true },
+            stock: { type: Number, required: true, min: 0, default: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    customSizeUnitCost: {
+      type: Number,
+      min: [0, "Custom size cost cannot be negative"],
+      default: 0,
     },
     colorOptions: {
       type: [ColorOptionSchema],

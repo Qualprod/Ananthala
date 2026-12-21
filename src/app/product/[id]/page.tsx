@@ -10,7 +10,7 @@ import { getProductDetailById, type ProductDetail } from "@/data/product-details
 import { type CartItem } from "@/components/cart/cart-drawer"
 import { useCart } from "@/contexts/cart-context"
 import { getProductType, isBlissProduct, isGraceProduct, isJoyProduct } from "@/utils/product-type"
-import { fabricOptions } from "@/data/fabric"
+import { useFabrics, type FabricOption } from "@/hooks/use-fabrics"
 import { BabyHamperProductTemplate } from "@/collections/joy/templates/BabyHamperProductTemplate"
 import { KidsHamperProductTemplate } from "@/collections/joy/templates/KidsHamperProductTemplate"
 import { IndividualProductTemplate } from "./templates/IndividualProductTemplate"
@@ -40,6 +40,10 @@ import {
 } from "@/components/ui/accordion"
 
 interface ApiProductVariant {
+  variantId?: string
+  sizeVariantId?: string
+  fabricVariantId?: string
+  sku?: string
   sizeLabel?: string
   weight: number
   length: number
@@ -49,6 +53,32 @@ interface ApiProductVariant {
   price: number
   stock: number
   imageUrls?: string[]
+}
+
+interface ApiSizeVariant {
+  sizeVariantId: string
+  sizeLabel: string
+  weight: number
+  length: number
+  width: number
+  height: number
+  basePrice: number
+}
+
+interface ApiFabricVariant {
+  fabricVariantId: string
+  fabric: string
+  extraCost: number
+  basePrice?: number
+  sku?: string
+  stock?: number
+}
+
+interface ApiInventory {
+  sizeVariantId: string
+  fabricVariantId: string
+  sku: string
+  stock: number
 }
 
 interface ApiProductDetailSection {
@@ -94,6 +124,10 @@ interface ApiProduct {
     imageUrls: string[]
   }>
   variants: ApiProductVariant[]
+  sizeVariants?: ApiSizeVariant[]
+  fabricVariants?: ApiFabricVariant[]
+  inventory?: ApiInventory[]
+  customSizeUnitCost?: number
   detailSections?: ApiProductDetailSection[]
   hamperItems?: ApiHamperItem[]
   hamperPrice?: number
@@ -103,19 +137,43 @@ interface ApiProduct {
 }
 
 const toTitleCase = (value: string) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : value)
-const getFabricLabel = (fabricId: string) => fabricOptions.find((fabric) => fabric.id === fabricId)?.name || fabricId
+const getFabricLabel = (fabricId: string, fabrics: FabricOption[] = []) => {
+  const fabric = fabrics.find((option) => option.id === fabricId)
+  return fabric?.displayName || `Fabric - ${fabricId}`
+}
 
 const formatVariantSize = (variant: ApiProductVariant) => {
   const dimensions = `${variant.length}" × ${variant.width}" × ${variant.height}"`
   return variant.sizeLabel?.trim() ? `${variant.sizeLabel.trim()} (${dimensions})` : dimensions
 }
 
-const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
+const mapApiProductToDetail = (product: ApiProduct, fabrics: FabricOption[] = []): ProductDetail => {
   const variants = Array.isArray(product.variants) ? product.variants : []
+  const sizeVariants = Array.isArray(product.sizeVariants) ? product.sizeVariants : []
+  const fabricVariants = Array.isArray(product.fabricVariants) ? product.fabricVariants : []
   const colorOptions = Array.isArray(product.colorOptions) ? product.colorOptions : []
+  const productGalleryImages = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(product.imageUrls) ? product.imageUrls : []),
+        ...(colorOptions.flatMap((option) => option.imageUrls || [])),
+        ...(product.primaryImage ? [product.primaryImage] : []),
+      ].filter((url): url is string => typeof url === "string" && !!url.trim()),
+    ),
+  ).slice(0, 6)
     const hamperItems = Array.isArray(product.hamperItems) ? product.hamperItems : []
     const dbHamperPrice = typeof product.hamperPrice === "number" && Number.isFinite(product.hamperPrice) ? product.hamperPrice : null
     const minVariantPrice = variants.reduce((currentMin, variant) => Math.min(currentMin, variant.price), Number.POSITIVE_INFINITY)
+    const separatedStartingPrice = sizeVariants.length && fabricVariants.length
+      ? sizeVariants.reduce(
+          (minimum, size) =>
+            Math.min(
+              minimum,
+              size.basePrice + Math.min(...fabricVariants.map((fabric) => Number(fabric.extraCost) || 0)),
+            ),
+          Number.POSITIVE_INFINITY,
+        )
+      : Number.POSITIVE_INFINITY
     const minHamperPrice = hamperItems.length
       ? hamperItems.reduce((sum, item) => {
         // Backward-compat: older hamper items had per-variant price in DB.
@@ -126,15 +184,21 @@ const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
       : 0
   const startingPrice = product.productType === "hamper"
     ? (dbHamperPrice ?? minHamperPrice)
-    : Number.isFinite(minVariantPrice)
-      ? minVariantPrice
+    : Number.isFinite(separatedStartingPrice)
+      ? separatedStartingPrice
+      : Number.isFinite(minVariantPrice)
+        ? minVariantPrice
       : 0
-  const totalStock = variants.reduce((sum, variant) => sum + (variant.stock || 0), 0)
-  const uniqueFabrics = Array.from(new Set(variants.map((variant) => variant.fabric).filter(Boolean)))
+  const totalStock = product.inventory?.length
+    ? product.inventory.reduce((sum, entry) => sum + (entry.stock || 0), 0)
+    : variants.reduce((sum, variant) => sum + (variant.stock || 0), 0)
+  const uniqueFabrics = Array.from(new Set(
+    (fabricVariants.length ? fabricVariants.map((variant) => variant.fabric) : variants.map((variant) => variant.fabric)).filter(Boolean),
+  )).filter((fabricId) => fabrics.some((fabric) => fabric.id === fabricId))
   const features = [
     product.sellerName ? `Seller: ${product.sellerName}` : null,
     product.location ? `Location: ${product.location}` : null,
-    uniqueFabrics.length ? `Fabrics: ${uniqueFabrics.map(getFabricLabel).join(", ")}` : null,
+    uniqueFabrics.length ? `Fabrics: ${uniqueFabrics.map((id) => getFabricLabel(id, fabrics)).join(", ")}` : null,
   ].filter(Boolean) as string[]
 
   return {
@@ -145,14 +209,7 @@ const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
     rating: 0,
     reviews: 0,
     description: product.description,
-    images:
-      colorOptions[0]?.imageUrls?.length
-        ? colorOptions[0].imageUrls
-        : product.primaryImage
-      ? [product.primaryImage, ...(product.imageUrls || []).filter((url) => url !== product.primaryImage)]
-      : product.imageUrls?.length
-        ? product.imageUrls
-        : ["/placeholder.svg"],
+    images: productGalleryImages.length > 0 ? productGalleryImages : ["/placeholder.svg"],
     firmness: "Standard",
     height: variants[0]?.height ? `${variants[0].height} in` : "Standard",
     materials: [
@@ -165,11 +222,16 @@ const mapApiProductToDetail = (product: ApiProduct): ProductDetail => {
       Variants: `${variants.length}`,
       "Total Stock": `${totalStock}`,
     },
-    sizes: variants.length
-      ? variants.map((variant) => ({
-          name: formatVariantSize(variant),
-          price: variant.price,
+    sizes: sizeVariants.length
+      ? sizeVariants.map((variant) => ({
+          name: `${variant.sizeLabel} (${variant.length}" × ${variant.width}" × ${variant.height}")`,
+          price: variant.basePrice,
         }))
+      : variants.length
+        ? variants.map((variant) => ({
+            name: formatVariantSize(variant),
+            price: variant.price,
+          }))
       : [{ name: "Standard", price: startingPrice }],
   }
 }
@@ -182,6 +244,7 @@ export default function ProductDetailPage() {
   const isNumericId = /^\d+$/.test(rawId)
   const numericId = isNumericId ? Number(rawId) : null
   const staticProduct = numericId !== null ? getProductDetailById(numericId) : undefined
+  const fabrics = useFabrics()
 
   const [apiProduct, setApiProduct] = useState<ProductDetail | null>(null)
   const [rawApiProduct, setRawApiProduct] = useState<ApiProduct | null>(null)
@@ -229,7 +292,6 @@ export default function ProductDetailPage() {
         if (isMounted) {
           const productData = data.product as ApiProduct
           setRawApiProduct(productData)
-          setApiProduct(mapApiProductToDetail(productData))
         }
       } catch (error: any) {
         if (isMounted) {
@@ -250,6 +312,12 @@ export default function ProductDetailPage() {
       isMounted = false
     }
   }, [rawId, staticProduct])
+
+  useEffect(() => {
+    if (rawApiProduct) {
+      setApiProduct(mapApiProductToDetail(rawApiProduct, fabrics))
+    }
+  }, [rawApiProduct, fabrics])
 
   useEffect(() => {
     if (!rawApiProduct || rawApiProduct.productType !== "hamper") return
@@ -711,11 +779,14 @@ export default function ProductDetailPage() {
                             {(item.variants || []).map((variant: any, variantIndex) => {
                                       const hasLegacyPricing =
                                         typeof variant?.price === "number" && Number.isFinite(variant.price) && variant.price > 0
-                                      const hasLegacyFabric = typeof variant?.fabric === "string" && !!variant.fabric.trim()
+                                      const hasLegacyFabric =
+                                        typeof variant?.fabric === "string" &&
+                                        !!variant.fabric.trim() &&
+                                        fabrics.some((fabric) => fabric.id === variant.fabric)
                                       const labelParts = [
                                         `${variant.sizeLabel?.trim() ? `${variant.sizeLabel.trim()} ` : ""}${variant.length}" × ${variant.width}" × ${variant.height}"`,
                                         `${variant.weight}kg`,
-                                        hasLegacyFabric ? getFabricLabel(variant.fabric) : null,
+                                        hasLegacyFabric ? getFabricLabel(variant.fabric, fabrics) : null,
                                       ].filter(Boolean)
                                       const label = labelParts.join(" · ")
                                       const suffix = hasLegacyPricing ? ` • ₹${variant.price.toLocaleString("en-IN")}` : ""
@@ -752,6 +823,10 @@ export default function ProductDetailPage() {
                       productId={rawApiProduct?._id}
                       product={product}
                       variants={rawApiProduct?.variants || []}
+                      sizeVariants={rawApiProduct?.sizeVariants || []}
+                      fabricVariants={rawApiProduct?.fabricVariants || []}
+                      inventory={rawApiProduct?.inventory || []}
+                      customSizeUnitCost={rawApiProduct?.customSizeUnitCost || 0}
                       onAddToCart={handleAddToCart}
                       isAddingToCart={isAddingToCart}
                     />

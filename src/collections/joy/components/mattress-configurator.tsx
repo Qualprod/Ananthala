@@ -10,6 +10,7 @@ import { Loader2 } from "lucide-react"
 import { useMattress } from "@/collections/joy/hooks/use-mattress"
 import type { ProductDetail } from "@/data/product-details"
 import type { CartItem } from "@/components/cart/cart-drawer"
+import { useFabrics } from "@/hooks/use-fabrics"
 
 interface MattressConfiguratorProps {
   product: ProductDetail
@@ -36,12 +37,6 @@ const fabricMultipliers: Record<string, number> = {
   "gingham-pink": 1.1,
 }
 
-const fabricOptions = [
-  { value: "gingham-beige", label: "Gingham Beige", image: "/gingham_small_beige.jpeg" },
-  { value: "gingham-blue", label: "Gingham Blue", image: "/gingham_small_blue.jpeg" },
-  { value: "gingham-pink", label: "Gingham Pink", image: "/gingham_small_pink.jpeg" },
-]
-
 /**
  * Mattress Product Configurator Component
  * Handles mattress-specific customization and cart logic
@@ -52,6 +47,7 @@ export function MattressConfigurator({
   isAddingToCart,
 }: MattressConfiguratorProps) {
   const mattressState = useMattress()
+  const fabricOptions = useFabrics()
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
   const [useCustomDimensions, setUseCustomDimensions] = useState(false)
   const standardSizes = product.category === "baby" ? babyStandardSizes : adultStandardSizes
@@ -312,8 +308,8 @@ export function MattressConfigurator({
                 {fabricOptions.map((fabric) => (
                   <SelectItem key={fabric.value} value={fabric.value} className="text-foreground">
                     <span className="flex items-center gap-3">
-                      <Image
-                        src={fabric.image}
+                      <img
+                        src={fabric.image || "/placeholder.svg"}
                         alt={fabric.label}
                         width={28}
                         height={28}

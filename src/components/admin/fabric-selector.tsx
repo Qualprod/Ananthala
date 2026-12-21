@@ -8,20 +8,14 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from "@/components/ui/dialog"
 import { toast } from "@/hooks/use-toast"
-import { fabricOptions } from "@/data/fabric"
 import { getAllFabricPatterns } from "@/data/fabric-patterns"
 import { PatternIcon } from "@/components/admin/pattern-icon"
-
-interface Fabric {
-  id: string
-  name: string
-  image?: string
-  pattern?: string
-}
+import type { FabricDto } from "@/lib/fabric"
 
 interface FabricSelectorProps {
   value: string
   onValueChange: (value: string) => void
+  onFabricAdded?: (fabric: FabricDto) => void
   label?: string
   htmlFor?: string
   triggerClassName?: string
@@ -31,32 +25,32 @@ interface FabricSelectorProps {
 export function FabricSelector({
   value,
   onValueChange,
+  onFabricAdded,
   label = "Fabric",
   htmlFor = "fabric",
   triggerClassName = "h-12 bg-white border-[#D9CFC7] text-[#000000] focus:border-[#8B5A3C] focus:ring-[#8B5A3C] text-base font-semibold",
   showAddOption = true,
 }: FabricSelectorProps) {
-  const [allFabrics, setAllFabrics] = useState<Fabric[]>(fabricOptions)
+  const [allFabrics, setAllFabrics] = useState<FabricDto[]>([])
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [newFabricName, setNewFabricName] = useState("")
+  const [newFabricColour, setNewFabricColour] = useState("")
   const [newFabricId, setNewFabricId] = useState("")
+  const [newFabricCostPerSqMeter, setNewFabricCostPerSqMeter] = useState("0")
+  const [newFabricImage, setNewFabricImage] = useState<File | null>(null)
   const [newFabricPattern, setNewFabricPattern] = useState("pattern-solid")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const allPatterns = getAllFabricPatterns()
 
-  // Fetch dynamic fabrics from database
   useEffect(() => {
     const fetchFabrics = async () => {
       try {
         const response = await fetch("/api/fabrics")
         const data = await response.json()
-        if (data.success && Array.isArray(data.fabrics)) {
-          // Combine static and dynamic fabrics, removing duplicates
-          const dynamicFabrics = data.fabrics.filter(
-            (f: Fabric) => !fabricOptions.some((sf) => sf.id === f.id)
-          )
-          setAllFabrics([...fabricOptions, ...dynamicFabrics])
+        if (!response.ok || !data?.success || !Array.isArray(data.fabrics)) {
+          throw new Error(data?.message || "Failed to fetch fabrics")
         }
+        setAllFabrics(data.fabrics)
       } catch (error) {
         console.error("[v0] Error fetching fabrics:", error)
       }
@@ -65,17 +59,24 @@ export function FabricSelector({
   }, [])
 
   const handleAddFabric = async () => {
-    if (!newFabricName.trim() || !newFabricId.trim()) {
+    const costPerSqMeter = Number(newFabricCostPerSqMeter)
+    if (
+      !newFabricName.trim() ||
+      !newFabricColour.trim() ||
+      !newFabricId.trim() ||
+      !Number.isFinite(costPerSqMeter) ||
+      costPerSqMeter < 0
+    ) {
       toast({
         title: "Error",
-        description: "Please fill in all fields",
+        description: "Enter a fabric name, colour, ID, and a non-negative cost.",
         variant: "destructive",
       })
       return
     }
 
     // Check for duplicate ID
-    if (allFabrics.some((f) => f.id === newFabricId)) {
+    if (allFabrics.some((fabric) => fabric.fabricId === newFabricId || fabric.id === newFabricId)) {
       toast({
         title: "Error",
         description: "This Fabric ID already exists",
@@ -86,28 +87,31 @@ export function FabricSelector({
 
     setIsSubmitting(true)
     try {
+      const formData = new FormData()
+      formData.append("fabricId", newFabricId.trim())
+      formData.append("fabricName", newFabricName.trim())
+      formData.append("fabricColour", newFabricColour.trim())
+      formData.append("costPerSqMeter", String(costPerSqMeter))
+      formData.append("pattern", newFabricPattern)
+      if (newFabricImage) formData.append("image", newFabricImage)
+
       const response = await fetch("/api/fabrics", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: newFabricId,
-          name: newFabricName,
-          pattern: newFabricPattern,
-        }),
+        body: formData,
       })
 
       const data = await response.json()
 
-      if (data.success) {
-        const newFabric = { 
-          id: newFabricId, 
-          name: newFabricName,
-          pattern: newFabricPattern
-        }
+      if (response.ok && data?.success && data.fabric) {
+        const newFabric = data.fabric as FabricDto
         setAllFabrics((prev) => [...prev, newFabric])
-        onValueChange(newFabricId)
+        onValueChange(newFabric.fabricId)
+        onFabricAdded?.(newFabric)
         setNewFabricName("")
+        setNewFabricColour("")
         setNewFabricId("")
+        setNewFabricCostPerSqMeter("0")
+        setNewFabricImage(null)
         setNewFabricPattern("pattern-solid")
         setIsAddDialogOpen(false)
         toast({
@@ -115,7 +119,7 @@ export function FabricSelector({
           description: "Fabric added successfully",
         })
       } else {
-        throw new Error(data.message || "Failed to add fabric")
+        throw new Error(data?.message || "Failed to add fabric")
       }
     } catch (error) {
       console.error("[v0] Error adding fabric:", error)
@@ -142,19 +146,20 @@ export function FabricSelector({
           <SelectContent className="bg-white border-[#D9CFC7]">
             {allFabrics.map((fabric) => {
               const pattern = fabric.pattern ? allPatterns.find(p => p.id === fabric.pattern) : null
+              const fabricId = fabric.fabricId || fabric.id
               return (
-                <SelectItem key={fabric.id} value={fabric.id} className="text-sm sm:text-base">
+                <SelectItem key={fabricId} value={fabricId} className="text-sm sm:text-base">
                   <div className="flex items-center gap-2">
                     {fabric.image ? (
                       <img
                         src={fabric.image}
-                        alt={fabric.name}
+                        alt={fabric.displayName}
                         className="h-4 w-4 sm:h-5 sm:w-5 rounded object-cover"
                       />
                     ) : pattern ? (
                       <PatternIcon patternId={fabric.pattern} size="sm" />
                     ) : null}
-                    <span>{fabric.name}</span>
+                    <span>{fabric.displayName}</span>
                     {pattern && (
                       <span className="text-xs text-gray-400 ml-1">({pattern.name})</span>
                     )}
@@ -196,6 +201,7 @@ export function FabricSelector({
       <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
         <DialogContent
           className="w-[95vw] max-w-md mx-auto p-0 gap-0 rounded-lg border border-[#D9CFC7] bg-white shadow-lg"
+          showCloseButton={false}
           // Don't let Radix move focus back on close – that focus jump scrolls the
           // parent "Add/Edit Product" modal away from the variant being edited.
           onCloseAutoFocus={(e) => e.preventDefault()}
@@ -219,14 +225,29 @@ export function FabricSelector({
               </Label>
               <Input
                 id="fabric-name"
-                placeholder="e.g., Premium Velvet"
+                placeholder="e.g., Cotton"
                 value={newFabricName}
                 onChange={(e) => setNewFabricName(e.target.value)}
                 className="h-9 sm:h-10 text-sm sm:text-base border-[#D9CFC7] focus:border-[#8B5A3C] focus:ring-[#8B5A3C]"
                 disabled={isSubmitting}
                 maxLength={50}
               />
-              <p className="text-xs text-gray-500">Display name for the fabric</p>
+              <p className="text-xs text-gray-500">Material/type of fabric</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="fabric-colour" className="text-sm sm:text-base text-[#6D4530] font-medium">
+                Fabric Colour<span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="fabric-colour"
+                placeholder="e.g., Gingham Blue"
+                value={newFabricColour}
+                onChange={(e) => setNewFabricColour(e.target.value)}
+                className="h-9 sm:h-10 text-sm sm:text-base border-[#D9CFC7] focus:border-[#8B5A3C] focus:ring-[#8B5A3C]"
+                disabled={isSubmitting}
+                maxLength={50}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -243,6 +264,37 @@ export function FabricSelector({
                 maxLength={30}
               />
               <p className="text-xs text-gray-500">Unique identifier (lowercase, hyphens allowed)</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="fabric-cost-per-sq-meter" className="text-sm sm:text-base text-[#6D4530] font-medium">
+                Cost per sq. meter (₹)
+              </Label>
+              <Input
+                id="fabric-cost-per-sq-meter"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="e.g., 500"
+                value={newFabricCostPerSqMeter}
+                onChange={(event) => setNewFabricCostPerSqMeter(event.target.value)}
+                className="h-9 sm:h-10 text-sm sm:text-base border-[#D9CFC7] focus:border-[#8B5A3C] focus:ring-[#8B5A3C]"
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="fabric-image" className="text-sm sm:text-base text-[#6D4530] font-medium">
+                Fabric Image
+              </Label>
+              <Input
+                id="fabric-image"
+                type="file"
+                accept="image/*"
+                onChange={(event) => setNewFabricImage(event.target.files?.[0] || null)}
+                className="h-9 sm:h-10 text-sm sm:text-base border-[#D9CFC7]"
+                disabled={isSubmitting}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -287,7 +339,14 @@ export function FabricSelector({
             <Button
               type="button"
               onClick={handleAddFabric}
-              disabled={isSubmitting || !newFabricName.trim() || !newFabricId.trim()}
+              disabled={
+                isSubmitting ||
+                !newFabricName.trim() ||
+                !newFabricColour.trim() ||
+                !newFabricId.trim() ||
+                !Number.isFinite(Number(newFabricCostPerSqMeter)) ||
+                Number(newFabricCostPerSqMeter) < 0
+              }
               className="flex-1 h-9 sm:h-10 bg-[#8B5A3C] hover:bg-[#6D4530] text-white font-medium text-sm sm:text-base"
             >
               {isSubmitting ? (

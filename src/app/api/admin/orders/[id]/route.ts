@@ -22,27 +22,85 @@ async function reduceProductStock(order: any) {
 
       // Handle single products with variants (fabric-based)
       if (product.productType === "single") {
-        const variant = product.variants.find(
-          (v: any) => v.fabric === item.fabric
-        )
-
-        if (variant) {
-          const newStock = Math.max(0, variant.stock - item.quantity)
-          console.log(
-            `Reducing ${product.productTitle} (${item.fabric}) stock from ${variant.stock} to ${newStock}`
+        const fabricId = item.fabricId || item.fabric
+        const dimensions = item.dimensions
+        const matchesDimensions = (variant: any) =>
+          !dimensions ||
+          (
+            variant.length === Number(dimensions.length) &&
+            variant.width === Number(dimensions.width) &&
+            variant.height === Number(dimensions.height)
           )
-
-          await Product.findByIdAndUpdate(
-            item.productId,
-            {
-              $inc: {
-                "variants.$[elem].stock": -item.quantity,
+        const variant = product.variants.find((entry: any) =>
+          item.sku
+            ? entry.sku === item.sku
+            : entry.fabric === fabricId && matchesDimensions(entry),
+        )
+        const sizeVariant = dimensions
+          ? product.sizeVariants?.find(
+              (entry: any) =>
+                entry.length === Number(dimensions.length) &&
+                entry.width === Number(dimensions.width) &&
+                entry.height === Number(dimensions.height) &&
+                (!item.sizeLabel || entry.sizeLabel === item.sizeLabel),
+            )
+          : null
+        const fabricVariant = product.fabricVariants?.find((entry: any) => entry.fabric === fabricId)
+        const inventoryRecord = product.inventory?.find((entry: any) =>
+          item.sku
+            ? entry.sku === item.sku
+            : sizeVariant &&
+              fabricVariant &&
+              entry.sizeVariantId === sizeVariant.sizeVariantId &&
+              entry.fabricVariantId === fabricVariant.fabricVariantId,
+        )
+        const quantityToDeduct = Math.max(
+          0,
+          Math.min(
+            Number(item.quantity) || 0,
+            Number(variant?.stock ?? inventoryRecord?.stock ?? 0),
+            Number(inventoryRecord?.stock ?? variant?.stock ?? 0),
+          ),
+        )
+        const variantArrayFilters = item.sku
+          ? [{ "entry.sku": item.sku }]
+          : [
+              {
+                "entry.fabric": fabricId,
+                ...(dimensions
+                  ? {
+                      "entry.length": Number(dimensions.length),
+                      "entry.width": Number(dimensions.width),
+                      "entry.height": Number(dimensions.height),
+                    }
+                  : {}),
               },
-            },
-            {
-              arrayFilters: [{ "elem.fabric": item.fabric }],
-              new: true,
-            }
+            ]
+
+        if (quantityToDeduct > 0) {
+          if (inventoryRecord) {
+            await Product.findByIdAndUpdate(
+              item.productId,
+              { $inc: { "inventory.$[entry].stock": -quantityToDeduct } },
+              { arrayFilters: [{ "entry.sku": inventoryRecord.sku }] },
+            )
+          }
+          if (variant) {
+            await Product.findByIdAndUpdate(
+              item.productId,
+              { $inc: { "variants.$[entry].stock": -quantityToDeduct } },
+              { arrayFilters: variantArrayFilters },
+            )
+          }
+          if (!dimensions && fabricVariant && Number.isFinite(Number(fabricVariant.stock))) {
+            await Product.findByIdAndUpdate(
+              item.productId,
+              { $inc: { "fabricVariants.$[entry].stock": -quantityToDeduct } },
+              { arrayFilters: [{ "entry.fabricVariantId": fabricVariant.fabricVariantId }] },
+            )
+          }
+          console.log(
+            `Reduced ${product.productTitle} (${item.sku || `${fabricId} / ${item.size}`}) stock by ${quantityToDeduct}`,
           )
         }
       }

@@ -55,10 +55,20 @@ const cartItemSchema = new mongoose.Schema(
       type: String,
       required: false,
     },
+    sizeLabel: String,
+    dimensions: {
+      length: Number,
+      width: Number,
+      height: Number,
+    },
     fabric: {
       type: String,
       required: false,
     },
+    fabricId: String,
+    fabricExtraCost: { type: Number, min: 0 },
+    sku: String,
+    isCustomSize: { type: Boolean, default: false },
     productColor: {
       type: String,
       required: false,

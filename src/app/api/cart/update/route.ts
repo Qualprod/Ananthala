@@ -16,7 +16,13 @@ interface UpdateCartRequest {
     quantity: number
     price: number
     size?: string
+    sizeLabel?: string
+    dimensions?: { length: number; width: number; height: number }
     fabric?: string
+    fabricId?: string
+    fabricExtraCost?: number
+    sku?: string
+    isCustomSize?: boolean
     productColor?: string
     productColorHex?: string
   }>
@@ -184,7 +190,13 @@ export async function POST(request: NextRequest) {
         quantity: item.quantity,
         price: item.price,
         size: item.size,
+        sizeLabel: item.sizeLabel,
+        dimensions: item.dimensions,
         fabric: item.fabric,
+        fabricId: item.fabricId,
+        fabricExtraCost: item.fabricExtraCost,
+        sku: item.sku,
+        isCustomSize: item.isCustomSize,
         productColor: item.productColor,
         productColorHex: item.productColorHex,
       }))

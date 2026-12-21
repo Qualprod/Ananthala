@@ -62,7 +62,17 @@ shippingAddress: {
         quantity: Number,
         price: Number,
         size: String,
+        sizeLabel: String,
+        dimensions: {
+          length: Number,
+          width: Number,
+          height: Number,
+        },
         fabric: String,
+        fabricId: String,
+        fabricExtraCost: { type: Number, min: 0 },
+        sku: String,
+        isCustomSize: { type: Boolean, default: false },
         productColor: String,
         productColorHex: String,
         // Free products (freebies) chosen with this line item

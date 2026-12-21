@@ -704,7 +704,13 @@ shippingAddress: {
                   quantity: item.quantity,
                   price: item.price,
                   size: item.size,
+                  sizeLabel: item.sizeLabel,
+                  dimensions: item.dimensions,
                   fabric: item.fabric,
+                  fabricId: item.fabricId,
+                  fabricExtraCost: item.fabricExtraCost,
+                  sku: item.sku,
+                  isCustomSize: item.isCustomSize,
                   productColor: item.productColor,
                   productColorHex: item.productColorHex,
                   complementaryItems: item.complementaryItems && item.complementaryItems.length > 0 

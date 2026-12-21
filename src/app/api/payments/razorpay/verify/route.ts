@@ -23,7 +23,13 @@ interface CartItemPayload {
   quantity: number
   price: number
   size?: string
+  sizeLabel?: string
+  dimensions?: { length: number; width: number; height: number }
   fabric?: string
+  fabricId?: string
+  fabricExtraCost?: number
+  sku?: string
+  isCustomSize?: boolean
   productColor?: string
   productColorHex?: string
   complementaryItems?: Array<{ id?: string; name?: string; image?: string; originalPrice?: number }>
@@ -158,7 +164,13 @@ const {
           quantity: item.quantity,
           price: item.price,
           size: item.size,
+          sizeLabel: item.sizeLabel,
+          dimensions: item.dimensions,
           fabric: item.fabric,
+          fabricId: item.fabricId,
+          fabricExtraCost: item.fabricExtraCost,
+          sku: item.sku,
+          isCustomSize: item.isCustomSize,
           productColor: item.productColor,
           productColorHex: item.productColorHex,
           // Keep freebies with the order line (always free, same qty as the parent line)

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { del, put } from "@vercel/blob"
 import connectDB from "@/lib/mongodb"
 import Product from "@/models/Product"
+import { isMattressCategory, parseProductConfiguration } from "@/lib/product-configuration"
 import mongoose from "mongoose"
 
 export const runtime = "nodejs"
@@ -171,7 +172,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const formData = await request.formData()
 
     const productTypeRaw = (formData.get("productType") as string) ?? "single"
-    let productType = productTypeRaw.toLowerCase()
+    let productType = productTypeRaw.toLowerCase() as "single" | "hamper"
     const productRole = (formData.get("productRole") as string) || "normal"
     const productTitle = (formData.get("productTitle") as string) ?? ""
     const description = (formData.get("description") as string) ?? ""
@@ -182,6 +183,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const category = (formData.get("category") as string) ?? ""
     const subCategory = (formData.get("subCategory") as string) ?? ""
     const variantsJson = (formData.get("variants") as string) ?? ""
+    const sizeVariantsJson = formData.get("sizeVariants") as string | null
+    const fabricVariantsJson = formData.get("fabricVariants") as string | null
+    const inventoryJson = formData.get("inventory") as string | null
+    const customSizeUnitCostRaw = formData.get("customSizeUnitCost") as string | null
     const detailSectionsJson = (formData.get("detailSections") as string) ?? ""
     const existingImageUrlsJson = (formData.get("existingImageUrls") as string) ?? "[]"
     const hamperItemsJson = (formData.get("hamperItems") as string) ?? ""
@@ -231,6 +236,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     let variants: Array<{
       id?: string
+      sizeVariantId?: string
+      fabricVariantId?: string
+      sku?: string
       sizeLabel?: string
       weight?: number | string
       length?: number | string
@@ -309,6 +317,26 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         { success: false, message: "Product type must be either single or hamper" },
         { status: 400 },
       )
+    }
+
+    let separatedConfiguration: ReturnType<typeof parseProductConfiguration>
+    try {
+      separatedConfiguration = parseProductConfiguration(
+        sizeVariantsJson,
+        fabricVariantsJson,
+        inventoryJson,
+        customSizeUnitCostRaw,
+        variants,
+        categoryLower,
+      )
+    } catch (error) {
+      return NextResponse.json(
+        { success: false, message: error instanceof Error ? error.message : "Invalid product configuration" },
+        { status: 400 },
+      )
+    }
+    if (productType === "single" && separatedConfiguration) {
+      variants = separatedConfiguration.variants
     }
 
     if (productType === "single" && (!Array.isArray(variants) || variants.length === 0)) {
@@ -409,6 +437,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             const fabric = variant.fabric?.trim()
             const price = Number.parseFloat(String(variant.price ?? ""))
             const stock = Number.parseInt(String(variant.stock ?? ""), 10)
+            const hasMattressDimensions = isMattressCategory(categoryLower)
 
             if (isNaN(weight) || isNaN(length) || isNaN(width) || isNaN(height) || isNaN(price) || isNaN(stock)) {
               throw new Error(`Variant ${index + 1} has invalid numeric values. Please check all fields.`)
@@ -419,18 +448,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             }
 
             if (
-              weight <= 0 ||
-              length <= 0 ||
-              length > 84 ||
-              width <= 0 ||
-              width > 84 ||
-              height <= 0 ||
-              height > 6 ||
-              price <= 0 ||
+              (hasMattressDimensions && (separatedConfiguration ? weight < 0 : weight <= 0)) ||
+              (hasMattressDimensions &&
+                (separatedConfiguration
+                  ? length < 60 || length > 90 || width < 20 || width > 90 || height < 4 || height > 10
+                  : length <= 0 || length > 84 || width <= 0 || width > 84 || height <= 0 || height > 6)) ||
+              (!hasMattressDimensions && weight < 0) ||
+              price < 0 ||
               stock < 0
             ) {
               throw new Error(
-                `Variant ${index + 1} dimensions must be at most 84 in for length/width and 6 in for height.`,
+                hasMattressDimensions
+                  ? separatedConfiguration
+                    ? `Variant ${index + 1} dimensions must be Length 60-90 in, Breadth 20-90 in, and Height 4-10 in.`
+                    : `Variant ${index + 1} dimensions must be at most 84 in for length/width and 6 in for height.`
+                  : `Variant ${index + 1} has invalid price, stock, or weight.`,
               )
             }
 
@@ -439,7 +471,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
               : []
 
             return {
-              variantId: variant.id,
+              variantId: variant.id || `variant-${index + 1}`,
+              ...(separatedConfiguration
+                ? {
+                    sizeVariantId: variant.sizeVariantId,
+                    fabricVariantId: variant.fabricVariantId,
+                    sku: variant.sku,
+                  }
+                : {}),
               sizeLabel: typeof variant.sizeLabel === "string" ? variant.sizeLabel.trim() : "",
               weight,
               length,
@@ -466,7 +505,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       }
 
       const uniqueFabrics = Array.from(new Set(processedVariants.map((variant) => variant.fabric)))
-      const missingFabric = uniqueFabrics.find((fabric) => (colorOptionsMap.get(fabric) || []).length === 0)
+      const missingFabric = separatedConfiguration
+        ? undefined
+        : uniqueFabrics.find((fabric) => (colorOptionsMap.get(fabric) || []).length === 0)
       if (missingFabric) {
         throw new Error(`At least one image is required for fabric "${missingFabric}".`)
       }
@@ -488,7 +529,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     try {
       const parsed = JSON.parse(existingImageUrlsJson)
       if (Array.isArray(parsed)) {
-        existingImageUrls = parsed.filter((url) => typeof url === "string" && !!url.trim())
+        existingImageUrls = Array.from(
+          new Set(parsed.filter((url) => typeof url === "string" && !!url.trim())),
+        )
       }
     } catch {
       existingImageUrls = []
@@ -697,24 +740,27 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ success: false, message: "Product not found" }, { status: 404 })
     }
 
-    const nextImageUrls = [...existingImageUrls, ...uploadedImageUrls]
-    const colorOptionPrimary = colorOptions[0]?.imageUrls?.[0]
+    const nextImageUrls = Array.from(new Set([...existingImageUrls, ...uploadedImageUrls]))
+    const fallbackImageUrls = colorOptions.flatMap((option) => option.imageUrls || [])
+    const resolvedImageUrls = Array.from(
+      new Set(nextImageUrls.length > 0 ? nextImageUrls : fallbackImageUrls),
+    ).slice(0, 6)
     const primaryImage =
-      uploadedImageUrls[0] ||
-      colorOptionPrimary ||
-      nextImageUrls[0] ||
+      resolvedImageUrls[0] ||
       (productType === "single" ? processedVariants[0]?.imageUrls?.[0] : undefined) ||
       ""
-    const resolvedImageUrls =
-      uploadedImageUrls.length > 0
-        ? nextImageUrls
-        : colorOptionPrimary
-          ? [colorOptionPrimary]
-          : nextImageUrls.length > 0
-            ? nextImageUrls
-            : productType === "single"
-              ? (processedVariants[0]?.imageUrls?.slice(0, 1) ?? [])
-              : []
+
+    if (productType === "single" && resolvedImageUrls.length === 0) {
+      return NextResponse.json({ success: false, message: "At least one product image is required" }, { status: 400 })
+    }
+
+    const resolvedColorOptions =
+      productType === "single" && separatedConfiguration && colorOptions.length === 0
+        ? separatedConfiguration.fabricVariants.map((fabric) => ({
+            fabric: fabric.fabric,
+            imageUrls: resolvedImageUrls.slice(0, 6),
+          }))
+        : colorOptions
 
     const product = await Product.findByIdAndUpdate(
       id,
@@ -732,7 +778,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         primaryImage,
         imageUrls: resolvedImageUrls,
         variants: normalizedVariants,
-        colorOptions: productType === "single" ? colorOptions : [],
+        ...(separatedConfiguration
+          ? {
+              sizeVariants: separatedConfiguration.sizeVariants,
+              fabricVariants: separatedConfiguration.fabricVariants,
+              inventory: separatedConfiguration.inventory,
+              customSizeUnitCost: separatedConfiguration.customSizeUnitCost,
+            }
+          : {}),
+        colorOptions: productType === "single" ? resolvedColorOptions : [],
         detailSections,
         hamperItems: productType === "hamper" ? processedHamperItems : [],
         hamperPrice: productType === "hamper" ? hamperPrice : undefined,

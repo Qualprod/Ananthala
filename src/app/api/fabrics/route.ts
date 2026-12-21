@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { put } from "@vercel/blob"
 import connectDB from "@/lib/mongodb"
-import Fabric from "@/models/Fabric"
+import Fabric, { removeLegacyFabricIndexes } from "@/models/Fabric"
+import { toFabricDto } from "@/lib/fabric"
 
 export const runtime = "nodejs"
 
@@ -19,12 +20,7 @@ export async function GET() {
     return NextResponse.json(
       {
         success: true,
-        fabrics: fabrics.map((fabric: any) => ({
-          id: fabric.id,
-          name: fabric.name,
-          image: fabric.image,
-          pattern: fabric.pattern || "pattern-solid",
-        })),
+        fabrics: fabrics.map(toFabricDto),
       },
       { status: 200 }
     )
@@ -41,22 +37,33 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const contentType = request.headers.get("content-type")
-    let name: string
-    let id: string
+    let fabricName: string
+    let fabricColour: string
+    let fabricId: string
+    let costPerSqMeter: number
     let pattern = "pattern-solid"
     let imageFile: File | null = null
+    let imageUrl = ""
 
     if (contentType?.includes("application/json")) {
-      // Handle JSON request
       const body = await request.json()
-      name = body.name
-      id = body.id
-      pattern = body.pattern || "pattern-solid"
+      fabricName = String(body.fabricName ?? body.name ?? "")
+      fabricColour = String(body.fabricColour ?? "")
+      fabricId = String(body.fabricId ?? body.id ?? "")
+      costPerSqMeter = body.costPerSqMeter == null || body.costPerSqMeter === ""
+        ? 0
+        : Number(body.costPerSqMeter)
+      pattern = String(body.pattern || "pattern-solid")
+      imageUrl = typeof body.image === "string" ? body.image.trim() : ""
     } else if (contentType?.includes("multipart/form-data")) {
-      // Handle FormData request
       const formData = await request.formData()
-      name = formData.get("name") as string
-      id = formData.get("id") as string
+      fabricName = String(formData.get("fabricName") || formData.get("name") || "")
+      fabricColour = String(formData.get("fabricColour") || "")
+      fabricId = String(formData.get("fabricId") || formData.get("id") || "")
+      const rawCostPerSqMeter = formData.get("costPerSqMeter")
+      costPerSqMeter = rawCostPerSqMeter == null || rawCostPerSqMeter === ""
+        ? 0
+        : Number(rawCostPerSqMeter)
       pattern = (formData.get("pattern") as string) || "pattern-solid"
       imageFile = formData.get("image") as File | null
     } else {
@@ -66,27 +73,33 @@ export async function POST(request: Request) {
       )
     }
 
-    if (!name || !id) {
+    if (!fabricName.trim() || !fabricColour.trim() || !fabricId.trim()) {
       return NextResponse.json(
-        { success: false, message: "Fabric name and ID are required" },
+        { success: false, message: "Fabric name, colour, and ID are required" },
         { status: 400 }
+      )
+    }
+    if (!Number.isFinite(costPerSqMeter) || costPerSqMeter < 0) {
+      return NextResponse.json(
+        { success: false, message: "Cost per square meter must be a non-negative number" },
+        { status: 400 },
       )
     }
 
     await connectDB()
+    await removeLegacyFabricIndexes()
 
-    // Check if fabric already exists
-    const existingFabric = await Fabric.findOne({ $or: [{ id }, { name }] })
+    const normalizedId = fabricId.trim()
+    const existingFabric = await Fabric.findOne({
+      $or: [{ fabricId: normalizedId }, { id: normalizedId }],
+    })
     if (existingFabric) {
       return NextResponse.json(
-        { success: false, message: "Fabric with this name or ID already exists" },
+        { success: false, message: "Fabric with this ID already exists" },
         { status: 400 }
       )
     }
 
-    let imageUrl = ""
-
-    // Upload image if provided
     if (imageFile && isFileLike(imageFile)) {
       if (!process.env.BLOB_READ_WRITE_TOKEN) {
         return NextResponse.json(
@@ -121,10 +134,12 @@ export async function POST(request: Request) {
     }
 
     const fabric = await Fabric.create({
-      name: name.trim(),
-      id: id.trim(),
+      fabricName: fabricName.trim(),
+      fabricColour: fabricColour.trim(),
+      fabricId: normalizedId,
+      costPerSqMeter,
       image: imageUrl,
-      pattern: pattern,
+      pattern,
     })
 
     console.log("[v0] Fabric created successfully:", fabric._id)
@@ -133,12 +148,7 @@ export async function POST(request: Request) {
       {
         success: true,
         message: "Fabric created successfully",
-        fabric: {
-          id: fabric.id,
-          name: fabric.name,
-          image: fabric.image,
-          pattern: fabric.pattern,
-        },
+        fabric: toFabricDto(fabric),
       },
       { status: 201 }
     )
