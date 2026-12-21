@@ -105,9 +105,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       name: normalizeItemName(item.name),
       image: img,
       size: item.size != null ? String(item.size) : "",
+      sizeLabel: item.sizeLabel != null ? String(item.sizeLabel) : undefined,
+      dimensions:
+        item.dimensions && typeof item.dimensions === "object"
+          ? {
+              length: Number((item.dimensions as Record<string, unknown>).length),
+              width: Number((item.dimensions as Record<string, unknown>).width),
+              height: Number((item.dimensions as Record<string, unknown>).height),
+            }
+          : undefined,
       quantity: Number.isFinite(q) && q >= 1 ? Math.floor(q) : 1,
       price: Number.isFinite(p) ? p : 0,
       fabric: item.fabric != null ? String(item.fabric) : undefined,
+      fabricId: item.fabricId != null ? String(item.fabricId) : undefined,
+      fabricExtraCost: Number.isFinite(Number(item.fabricExtraCost)) ? Number(item.fabricExtraCost) : undefined,
+      sku: item.sku != null ? String(item.sku) : undefined,
+      isCustomSize: item.isCustomSize === true,
       productColor: item.productColor != null ? String(item.productColor) : undefined,
       productColorHex: item.productColorHex != null ? String(item.productColorHex) : undefined,
     }
@@ -183,7 +196,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
                   if (cartData.cart && cartData.cart.items && cartData.cart.items.length > 0) {
                     const normalizedItems = cartData.cart.items
                       .map((item: unknown) => coerceCartItem(item))
-                      .filter((item): item is CartItem => item !== null)
+                      .filter((item: CartItem | null): item is CartItem => item !== null)
                     setCartItems(mergeDuplicateCartItems(normalizedItems))
                   }
                 }
@@ -295,7 +308,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const applyRemoteCart = useCallback((items: unknown[]) => {
     const normalized = items
-      .map((item) => coerceCartItem(item))
+      .map((item: unknown) => coerceCartItem(item))
       .filter((item): item is CartItem => item !== null)
     setCartItems(mergeDuplicateCartItems(normalized))
   }, [])

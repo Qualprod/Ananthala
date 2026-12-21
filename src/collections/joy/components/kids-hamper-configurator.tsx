@@ -11,6 +11,7 @@ import { Loader2 } from "lucide-react"
 import { useKidsHamper } from "@/collections/joy/hooks/use-kids-hamper"
 import type { ProductDetail } from "@/data/product-details"
 import type { CartItem } from "@/components/cart/cart-drawer"
+import { useFabrics } from "@/hooks/use-fabrics"
 import { KIDS_HAMPER_ITEM_PRICES } from "@/utils/pricing"
 
 interface KidsHamperConfiguratorProps {
@@ -53,12 +54,6 @@ const fabricMultipliers: Record<string, number> = {
   "gingham-pink": 1.1,
 }
 
-const fabricOptions = [
-  { value: "gingham-beige", label: "Gingham Beige", image: "/gingham_small_beige.jpeg" },
-  { value: "gingham-blue", label: "Gingham Blue", image: "/gingham_small_blue.jpeg" },
-  { value: "gingham-pink", label: "Gingham Pink", image: "/gingham_small_pink.jpeg" },
-]
-
 /**
  * Kids Hamper Product Configurator Component
  * Handles all kids hamper-specific customization and cart logic
@@ -69,6 +64,7 @@ export function KidsHamperConfigurator({
   isAddingToCart,
 }: KidsHamperConfiguratorProps) {
   const hamperState = useKidsHamper()
+  const fabricOptions = useFabrics()
   const [selectedImageIndices, setSelectedImageIndices] = useState<Record<string, number>>({
     mattress: 0,
     pillows: 0,
@@ -558,8 +554,8 @@ export function KidsHamperConfigurator({
                 {fabricOptions.map((fabric) => (
                   <SelectItem key={fabric.value} value={fabric.value} className="text-foreground">
                     <span className="flex items-center gap-3">
-                      <Image
-                        src={fabric.image}
+                      <img
+                        src={fabric.image || "/placeholder.svg"}
                         alt={fabric.label}
                         width={28}
                         height={28}

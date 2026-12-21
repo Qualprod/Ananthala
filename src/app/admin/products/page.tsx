@@ -17,8 +17,37 @@ interface Product {
   productRole?: "normal" | "complementary"
   hamperFabric?: string
   hamperFabricOptions?: string[]
+  sizeVariants?: Array<{
+    sizeVariantId: string
+    sizeLabel: "Single" | "Queen" | "King" | "Double"
+    weight: number
+    length: number
+    width: number
+    height: number
+    basePrice: number
+  }>
+  fabricVariants?: Array<{
+    fabricVariantId: string
+    fabric: string
+    extraCost: number
+  }>
+  inventory?: Array<{
+    sizeVariantId: string
+    fabricVariantId: string
+    sku: string
+    stock: number
+  }>
+  customSizeUnitCost?: number
   variants: Array<{
     variantId: string
+    sizeVariantId?: string
+    fabricVariantId?: string
+    sku?: string
+    sizeLabel?: string
+    length?: number
+    width?: number
+    height?: number
+    fabric?: string
     weight: number
     dimensions: {
       length: number
@@ -28,6 +57,7 @@ interface Product {
     price: number
     stock: number
   }>
+  colorOptions?: Array<{ fabric: string; imageUrls: string[] }>
   hamperItems?: Array<{
     name?: string
     imageUrls?: string[]

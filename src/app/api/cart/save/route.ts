@@ -14,7 +14,13 @@ interface SaveCartRequest {
     quantity: number
     price: number
     size?: string
+    sizeLabel?: string
+    dimensions?: { length: number; width: number; height: number }
     fabric?: string
+    fabricId?: string
+    fabricExtraCost?: number
+    sku?: string
+    isCustomSize?: boolean
     productColor?: string
     productColorHex?: string
     complementaryItems?: Array<{ id?: string; name?: string; image?: string | null; originalPrice?: number }>
@@ -116,7 +122,13 @@ export async function POST(request: NextRequest) {
       quantity: item.quantity,
       price: item.price,
       size: item.size,
+      sizeLabel: item.sizeLabel,
+      dimensions: item.dimensions,
       fabric: item.fabric,
+      fabricId: item.fabricId,
+      fabricExtraCost: item.fabricExtraCost,
+      sku: item.sku,
+      isCustomSize: item.isCustomSize,
       productColor: item.productColor,
       productColorHex: item.productColorHex,
       // Persist freebies – otherwise the 5s cart sync overwrites the local cart

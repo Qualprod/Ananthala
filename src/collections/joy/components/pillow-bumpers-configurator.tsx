@@ -10,6 +10,7 @@ import { Loader2 } from "lucide-react"
 import { usePillowBumpers } from "@/collections/joy/hooks/use-pillow-bumpers"
 import type { ProductDetail } from "@/data/product-details"
 import type { CartItem } from "@/components/cart/cart-drawer"
+import { useFabrics } from "@/hooks/use-fabrics"
 
 interface PillowBumpersConfiguratorProps {
   product: ProductDetail
@@ -27,18 +28,13 @@ const fabricMultipliers: Record<string, number> = {
   "gingham-pink": 1.1,
 }
 
-const fabricOptions = [
-  { value: "gingham-beige", label: "Gingham Beige", image: "/gingham_small_beige.jpeg" },
-  { value: "gingham-blue", label: "Gingham Blue", image: "/gingham_small_blue.jpeg" },
-  { value: "gingham-pink", label: "Gingham Pink", image: "/gingham_small_pink.jpeg" },
-]
-
 export function PillowBumpersConfigurator({
   product,
   onAddToCart,
   isAddingToCart,
 }: PillowBumpersConfiguratorProps) {
   const bumpersState = usePillowBumpers()
+  const fabricOptions = useFabrics()
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
   const [useCustomDimensions, setUseCustomDimensions] = useState(false)
   
@@ -286,8 +282,8 @@ export function PillowBumpersConfigurator({
                 {fabricOptions.map((fabric) => (
                   <SelectItem key={fabric.value} value={fabric.value} className="text-foreground">
                     <span className="flex items-center gap-3">
-                      <Image
-                        src={fabric.image}
+                      <img
+                        src={fabric.image || "/placeholder.svg"}
                         alt={fabric.label}
                         width={28}
                         height={28}

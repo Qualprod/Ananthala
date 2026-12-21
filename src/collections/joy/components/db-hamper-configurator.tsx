@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import type { ProductDetail } from "@/data/product-details"
 import type { CartItem } from "@/components/cart/cart-drawer"
-import { fabricOptions } from "@/data/fabric"
+import { useFabrics } from "@/hooks/use-fabrics"
 
 export interface DbHamperItemVariant {
   sizeLabel?: string
@@ -48,6 +48,7 @@ export function DbHamperConfigurator({
   onAddToCart,
   isAddingToCart,
 }: DbHamperConfiguratorProps) {
+  const fabricOptions = useFabrics()
   const [selectedImageIndices, setSelectedImageIndices] = useState<Record<number, number>>({})
   const [selectedVariantIndices, setSelectedVariantIndices] = useState<Record<number, number>>({})
   const [useCustomDimensions, setUseCustomDimensions] = useState<Record<number, boolean>>({})
@@ -56,6 +57,8 @@ export function DbHamperConfigurator({
   >({})
   const [selectedFabric, setSelectedFabric] = useState<string>("")
   const [activeViewerItemIndex, setActiveViewerItemIndex] = useState<number | null>(null)
+  const getFabricDisplayName = (fabricId: string) =>
+    fabricOptions.find((fabric) => fabric.id === fabricId)?.displayName || `Fabric - ${fabricId}`
 
   const availableHamperFabrics = useMemo(
     () =>
@@ -64,12 +67,18 @@ export function DbHamperConfigurator({
       ),
     [hamperFabric, hamperFabricOptions],
   )
+  const validHamperFabrics = useMemo(
+    () => availableHamperFabrics.filter((fabricId) => fabricOptions.some((fabric) => fabric.id === fabricId)),
+    [availableHamperFabrics, fabricOptions],
+  )
 
   useEffect(() => {
-    if (!selectedFabric && availableHamperFabrics.length > 0) {
-      setSelectedFabric(availableHamperFabrics[0])
+    if (selectedFabric && !validHamperFabrics.includes(selectedFabric)) {
+      setSelectedFabric("")
+    } else if (!selectedFabric && validHamperFabrics.length > 0) {
+      setSelectedFabric(validHamperFabrics[0])
     }
-  }, [availableHamperFabrics, selectedFabric])
+  }, [validHamperFabrics, selectedFabric])
 
   const normalizedItems = useMemo(() => {
     return (hamperItems || [])
@@ -96,15 +105,17 @@ export function DbHamperConfigurator({
         const variantFabric = variants[selectedVariantIndex]?.fabric
         return typeof variantFabric === "string" && variantFabric.trim() ? variantFabric : null
       })
-      .filter(Boolean) as string[]
+      .filter((fabricId): fabricId is string =>
+        Boolean(fabricId && fabricOptions.some((fabric) => fabric.id === fabricId)),
+      )
     const joinedVariantFabrics = Array.from(new Set(selectedVariantFabrics))
-      .map((fabricId) => fabricOptions.find((f) => f.id === fabricId)?.name || fabricId)
+      .map((fabricId) => getFabricDisplayName(fabricId))
       .join(", ")
     const fabricLabel =
       joinedVariantFabrics ||
-      fabricOptions.find((f) => f.id === selectedFabric)?.name ||
+      (selectedFabric ? getFabricDisplayName(selectedFabric) : "") ||
       selectedFabric ||
-      availableHamperFabrics[0] ||
+      validHamperFabrics[0] ||
       hamperFabric
     const sizeParts = [normalizedItems.map((i) => i.name).join(", ")].filter(Boolean)
     const sizeInfo = sizeParts.join(" | ") || "Hamper"
@@ -222,7 +233,7 @@ export function DbHamperConfigurator({
                     </div>
                   ) : selectedFabric && !hasFabricFilteredVariants ? (
                     <div className="text-sm text-foreground/70 border border-[#EED9C4] rounded-md p-3">
-                      No {fabricOptions.find((fabric) => fabric.id === selectedFabric)?.name || selectedFabric} variants available for this item.
+                      No {getFabricDisplayName(selectedFabric)} variants available for this item.
                     </div>
                   ) : !isCustom ? (
                     <div className="space-y-3">
@@ -306,7 +317,7 @@ export function DbHamperConfigurator({
 
           <div className="mt-6 space-y-5">
             {/* Fabric (single option behaves like single products with 1 available fabric) */}
-            {availableHamperFabrics.length > 0 && (
+            {validHamperFabrics.length > 0 && (
               <div>
                 <label className="text-base font-medium text-foreground mb-2 block">Fabric</label>
                 <Select value={selectedFabric || undefined} onValueChange={setSelectedFabric}>
@@ -314,17 +325,17 @@ export function DbHamperConfigurator({
                     <SelectValue placeholder="Select fabric" />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableHamperFabrics.map((fabricId) => {
+                    {validHamperFabrics.map((fabricId) => {
                       const fabricOption = fabricOptions.find((fabric) => fabric.id === fabricId)
                       return (
                         <SelectItem key={fabricId} value={fabricId}>
                           <span className="flex items-center gap-2">
                             <img
                               src={fabricOption?.image || "/placeholder.svg"}
-                              alt={fabricOption?.name || fabricId}
+                              alt={fabricOption?.displayName || fabricId}
                               className="h-6 w-6 rounded object-cover"
                             />
-                            <span>{fabricOption?.name || fabricId}</span>
+                            <span>{getFabricDisplayName(fabricId)}</span>
                           </span>
                         </SelectItem>
                       )

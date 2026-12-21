@@ -12,7 +12,7 @@ import { ColorAwareMagnifyImage } from "@/components/product/ColorAwareMagnifyIm
 import { ProductImageViewerModal } from "@/components/product/product-image-viewer-modal"
 import type { ProductDetail } from "@/data/product-details"
 import type { CartItem } from "@/components/cart/cart-drawer"
-import { fabricOptions } from "@/data/fabric"
+import { useFabrics } from "@/hooks/use-fabrics"
 
 interface IndividualBabyProductConfiguratorProps {
   product: ProductDetail
@@ -33,6 +33,7 @@ export function IndividualBabyProductConfigurator({
   showColorConfigurator = true,
 }: IndividualBabyProductConfiguratorProps) {
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const fabricOptions = useFabrics()
 
   const {
     selectedSize,
@@ -51,13 +52,15 @@ export function IndividualBabyProductConfigurator({
   } = useColorConfigurator()
 
   const handleAddToCart = () => {
+    const fabric = fabricOptions.find((option) => option.id === selectedFabricId)
     const cartItem: CartItem = {
       id: `${product.id}-${selectedSize}`,
       productId: String(product.id),
       name: product.name,
       image: product.images[0],
       size: selectedSize,
-      fabric: selectedFabricId,
+      fabric: fabric?.displayName || (selectedFabricId ? `Fabric - ${selectedFabricId}` : ""),
+      fabricId: selectedFabricId || undefined,
       quantity: 1,
       price,
     }
@@ -169,11 +172,11 @@ export function IndividualBabyProductConfigurator({
                           <SelectItem key={fabric.id} value={fabric.id}>
                             <span className="flex items-center gap-2">
                               <img
-                                src={fabric.image}
+                                src={fabric.image || "/placeholder.svg"}
                                 alt={fabric.name}
                                 className="h-5 w-5 rounded object-cover"
                               />
-                              <span>{fabric.name}</span>
+                              <span>{fabric.displayName}</span>
                             </span>
                           </SelectItem>
                         ))}

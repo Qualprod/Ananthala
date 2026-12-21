@@ -16,6 +16,30 @@ export interface ProductVariant {
   imageKeys?: string[]
 }
 
+export interface ProductSizeVariantInput {
+  id: string
+  sizeLabel: "Single" | "Queen" | "King" | "Double"
+  weight: string // in kg
+  length: string
+  width: string
+  height: string
+  basePrice: string
+}
+
+export interface ProductFabricVariantInput {
+  id: string
+  fabric: string
+  extraCost: string
+  imageUrls?: string[]
+}
+
+export interface ProductInventoryInput {
+  sizeVariantId: string
+  fabricVariantId: string
+  sku: string
+  stock: string
+}
+
 export interface ProductDetailSectionInput {
   id: string
   title: string
@@ -68,6 +92,10 @@ export interface ProductFormData {
   hamperFabric?: string
   hamperFabricOptions?: string[]
   variants: ProductVariant[]
+  sizeVariants: ProductSizeVariantInput[]
+  fabricVariants: ProductFabricVariantInput[]
+  inventory: ProductInventoryInput[]
+  customSizeUnitCost: string
   detailSections: ProductDetailSectionInput[]
   hamperItems: HamperItemInput[]
 }

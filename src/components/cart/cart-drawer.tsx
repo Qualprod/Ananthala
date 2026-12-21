@@ -24,7 +24,13 @@ export interface CartItem {
   image: string
   slug?: string
   size: string
+  sizeLabel?: string
+  dimensions?: { length: number; width: number; height: number }
   fabric?: string
+  fabricId?: string
+  fabricExtraCost?: number
+  sku?: string
+  isCustomSize?: boolean
   productColor?: string // Color selected from color configurator
   productColorHex?: string // HEX value of color
   quantity: number

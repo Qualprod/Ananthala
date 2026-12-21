@@ -6,7 +6,13 @@ export interface OrderLineItemData {
   quantity: number
   price: number
   size?: string
+  sizeLabel?: string
+  dimensions?: { length: number; width: number; height: number }
   fabric?: string
+  fabricId?: string
+  fabricExtraCost?: number
+  sku?: string
+  isCustomSize?: boolean
   productColor?: string
   complementaryItems?: OrderComplementaryItem[]
 }
@@ -103,7 +109,20 @@ export function normalizeOrderLineItem(raw: unknown): OrderLineItemData & { id?:
     quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
     price: Number.isFinite(price) ? price : 0,
     size: item.size != null ? String(item.size) : undefined,
+    sizeLabel: item.sizeLabel != null ? String(item.sizeLabel) : undefined,
+    dimensions:
+      item.dimensions && typeof item.dimensions === "object"
+        ? {
+            length: Number((item.dimensions as Record<string, unknown>).length),
+            width: Number((item.dimensions as Record<string, unknown>).width),
+            height: Number((item.dimensions as Record<string, unknown>).height),
+          }
+        : undefined,
     fabric: item.fabric != null ? String(item.fabric) : undefined,
+    fabricId: item.fabricId != null ? String(item.fabricId) : undefined,
+    fabricExtraCost: Number.isFinite(Number(item.fabricExtraCost)) ? Number(item.fabricExtraCost) : undefined,
+    sku: item.sku != null ? String(item.sku) : undefined,
+    isCustomSize: item.isCustomSize === true,
     productColor: item.productColor != null ? String(item.productColor) : undefined,
     complementaryItems: normalizeComplementaryItems(item.complementaryItems),
   }
