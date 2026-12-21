@@ -30,6 +30,9 @@ interface Product {
     fabricVariantId: string
     fabric: string
     extraCost: number
+    basePrice?: number
+    sku?: string
+    stock?: number
   }>
   inventory?: Array<{
     sizeVariantId: string

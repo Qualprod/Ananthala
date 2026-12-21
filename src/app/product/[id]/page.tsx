@@ -57,7 +57,7 @@ interface ApiProductVariant {
 
 interface ApiSizeVariant {
   sizeVariantId: string
-  sizeLabel: "Single" | "Queen" | "King" | "Double"
+  sizeLabel: string
   weight: number
   length: number
   width: number
@@ -69,6 +69,9 @@ interface ApiFabricVariant {
   fabricVariantId: string
   fabric: string
   extraCost: number
+  basePrice?: number
+  sku?: string
+  stock?: number
 }
 
 interface ApiInventory {

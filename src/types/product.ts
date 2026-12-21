@@ -18,7 +18,7 @@ export interface ProductVariant {
 
 export interface ProductSizeVariantInput {
   id: string
-  sizeLabel: "Single" | "Queen" | "King" | "Double"
+  sizeLabel: "Single" | "Queen" | "King" | "Double" | "Custom"
   weight: string // in kg
   length: string
   width: string
@@ -30,6 +30,9 @@ export interface ProductFabricVariantInput {
   id: string
   fabric: string
   extraCost: string
+  basePrice: string
+  sku: string
+  stock: string
   imageUrls?: string[]
 }
 

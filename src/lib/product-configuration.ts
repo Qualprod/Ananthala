@@ -1,5 +1,9 @@
 type SizeLabel = "Single" | "Queen" | "King" | "Double"
 
+export function isMattressCategory(category?: string): boolean {
+  return ["joy", "bliss", "grace", "mattress"].includes((category || "").trim().toLowerCase())
+}
+
 interface LegacyVariantInput {
   id?: string
   sizeVariantId?: string
@@ -23,6 +27,9 @@ export interface ProductConfiguration {
     fabricVariantId: string
     fabric: string
     extraCost: number
+    basePrice?: number
+    sku?: string
+    stock?: number
   }>
   inventory: Array<{
     sizeVariantId: string
@@ -36,7 +43,7 @@ export interface ProductConfiguration {
     sizeVariantId: string
     fabricVariantId: string
     sku: string
-    sizeLabel: SizeLabel
+    sizeLabel: string
     weight: number
     length: number
     width: number
@@ -72,6 +79,7 @@ export function parseProductConfiguration(
   inventoryJson: string | null,
   customSizeUnitCostRaw: string | null,
   legacyVariants: LegacyVariantInput[],
+  category = "mattress",
 ): ProductConfiguration | null {
   if (
     sizeVariantsJson === null &&
@@ -85,8 +93,9 @@ export function parseProductConfiguration(
   const rawSizes = parseArray(sizeVariantsJson, "Size variants")
   const rawFabrics = parseArray(fabricVariantsJson, "Fabric variants")
   const rawInventory = parseArray(inventoryJson, "Inventory")
+  const hasSizeVariants = isMattressCategory(category)
 
-  const sizeVariants = rawSizes.map((value, index) => {
+  const sizeVariants = (hasSizeVariants ? rawSizes : []).map((value, index) => {
     const row = value as Record<string, unknown>
     const sizeVariantId = String(row.sizeVariantId || "").trim()
     const sizeLabel = String(row.sizeLabel || "") as SizeLabel
@@ -112,9 +121,20 @@ export function parseProductConfiguration(
     const row = value as Record<string, unknown>
     const fabricVariantId = String(row.fabricVariantId || "").trim()
     const fabric = String(row.fabric || "").trim()
-    const extraCost = parseNumber(row.extraCost, `Fabric ${index + 1} extra cost`)
+    const extraCost = row.extraCost === undefined ? 0 : parseNumber(row.extraCost, `Fabric ${index + 1} extra cost`)
     if (!fabricVariantId || !fabric) throw new Error(`Fabric ${index + 1} requires an ID and selection`)
     if (extraCost < 0) throw new Error(`Fabric ${index + 1} extra cost cannot be negative`)
+    if (!hasSizeVariants) {
+      const basePrice = parseNumber(row.basePrice, `Fabric ${index + 1} base price`)
+      const sku = String(row.sku || "").trim()
+      const stock = parseNumber(row.stock, `Fabric ${index + 1} stock`)
+      if (basePrice < 0) throw new Error(`Fabric ${index + 1} base price cannot be negative`)
+      if (!sku) throw new Error(`Fabric ${index + 1} requires a SKU`)
+      if (!Number.isInteger(stock) || stock < 0) {
+        throw new Error(`Fabric ${index + 1} stock must be a non-negative whole number`)
+      }
+      return { fabricVariantId, fabric, extraCost, basePrice, sku, stock }
+    }
     return { fabricVariantId, fabric, extraCost }
   })
 
@@ -128,8 +148,12 @@ export function parseProductConfiguration(
   )
   ensureUnique(fabricVariants.map((entry) => entry.fabricVariantId), "Fabric variant IDs")
   ensureUnique(fabricVariants.map((entry) => entry.fabric), "Fabric selections")
+  ensureUnique(
+    fabricVariants.flatMap((entry) => (entry.sku ? [entry.sku] : [])),
+    "Fabric SKUs",
+  )
 
-  const inventory = rawInventory.map((value, index) => {
+  const inventory = (hasSizeVariants ? rawInventory : []).map((value, index) => {
     const row = value as Record<string, unknown>
     const sizeVariantId = String(row.sizeVariantId || "").trim()
     const fabricVariantId = String(row.fabricVariantId || "").trim()
@@ -157,41 +181,72 @@ export function parseProductConfiguration(
     throw new Error("Inventory requires at least one size and one fabric variant")
   }
 
-  const customSizeUnitCost = customSizeUnitCostRaw === null || customSizeUnitCostRaw.trim() === ""
-    ? 0
-    : parseNumber(customSizeUnitCostRaw, "Custom size unit cost")
+  const customSizeUnitCost =
+    !hasSizeVariants || customSizeUnitCostRaw === null || customSizeUnitCostRaw.trim() === ""
+      ? 0
+      : parseNumber(customSizeUnitCostRaw, "Custom size unit cost")
   if (customSizeUnitCost < 0) throw new Error("Custom size unit cost cannot be negative")
 
-  const variants = sizeVariants.flatMap((size) =>
-    fabricVariants.map((fabric) => {
-      const stockRecord = inventory.find(
-        (entry) => entry.sizeVariantId === size.sizeVariantId && entry.fabricVariantId === fabric.fabricVariantId,
+  const variants = hasSizeVariants
+    ? sizeVariants.flatMap((size) =>
+        fabricVariants.map((fabric) => {
+          const stockRecord = inventory.find(
+            (entry) =>
+              entry.sizeVariantId === size.sizeVariantId &&
+              entry.fabricVariantId === fabric.fabricVariantId,
+          )
+          const imageSource = legacyVariants.find(
+            (variant) =>
+              variant.fabricVariantId === fabric.fabricVariantId ||
+              variant.fabric === fabric.fabric,
+          )
+          const imageUrls = Array.isArray(imageSource?.imageUrls)
+            ? Array.from(
+                new Set(imageSource.imageUrls.filter((url) => typeof url === "string" && url.trim())),
+              ).slice(0, 6)
+            : []
+          return {
+            id: `${size.sizeVariantId}-${fabric.fabricVariantId}`,
+            sizeVariantId: size.sizeVariantId,
+            fabricVariantId: fabric.fabricVariantId,
+            sku: stockRecord?.sku || "",
+            sizeLabel: size.sizeLabel,
+            weight: size.weight,
+            length: size.length,
+            width: size.width,
+            height: size.height,
+            fabric: fabric.fabric,
+            price: size.basePrice + fabric.extraCost,
+            stock: stockRecord?.stock ?? 0,
+            imageUrls,
+          }
+        }),
       )
-      const imageSource = legacyVariants.find(
-        (variant) =>
-          variant.fabricVariantId === fabric.fabricVariantId ||
-          variant.fabric === fabric.fabric,
-      )
-      const imageUrls = Array.isArray(imageSource?.imageUrls)
-        ? Array.from(new Set(imageSource.imageUrls.filter((url) => typeof url === "string" && url.trim()))).slice(0, 6)
-        : []
-      return {
-        id: `${size.sizeVariantId}-${fabric.fabricVariantId}`,
-        sizeVariantId: size.sizeVariantId,
-        fabricVariantId: fabric.fabricVariantId,
-        sku: stockRecord?.sku || "",
-        sizeLabel: size.sizeLabel,
-        weight: size.weight,
-        length: size.length,
-        width: size.width,
-        height: size.height,
-        fabric: fabric.fabric,
-        price: size.basePrice + fabric.extraCost,
-        stock: stockRecord?.stock ?? 0,
-        imageUrls,
-      }
-    }),
-  )
+    : fabricVariants.map((fabric) => {
+        const imageSource = legacyVariants.find(
+          (variant) =>
+            variant.fabricVariantId === fabric.fabricVariantId ||
+            variant.fabric === fabric.fabric,
+        )
+        const imageUrls = Array.isArray(imageSource?.imageUrls)
+          ? Array.from(new Set(imageSource.imageUrls.filter((url) => typeof url === "string" && url.trim()))).slice(0, 6)
+          : []
+        return {
+          id: fabric.fabricVariantId,
+          sizeVariantId: "",
+          fabricVariantId: fabric.fabricVariantId,
+          sku: fabric.sku || "",
+          sizeLabel: "Standard",
+          weight: 0,
+          length: 0,
+          width: 0,
+          height: 0,
+          fabric: fabric.fabric,
+          price: fabric.basePrice || 0,
+          stock: fabric.stock || 0,
+          imageUrls,
+        }
+      })
 
   return { sizeVariants, fabricVariants, inventory, customSizeUnitCost, variants }
 }

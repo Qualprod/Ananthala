@@ -30,6 +30,9 @@ export interface IProductFabricVariant {
   fabricVariantId: string
   fabric: string
   extraCost: number
+  basePrice?: number
+  sku?: string
+  stock?: number
 }
 
 export interface IProductInventory {
@@ -417,6 +420,9 @@ const ProductSchema = new Schema<IProduct>(
             fabricVariantId: { type: String, required: true },
             fabric: { type: String, required: true, trim: true },
             extraCost: { type: Number, required: true, min: 0, default: 0 },
+            basePrice: { type: Number, min: 0 },
+            sku: { type: String, trim: true },
+            stock: { type: Number, min: 0 },
           },
           { _id: false },
         ),

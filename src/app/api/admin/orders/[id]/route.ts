@@ -92,6 +92,13 @@ async function reduceProductStock(order: any) {
               { arrayFilters: variantArrayFilters },
             )
           }
+          if (!dimensions && fabricVariant && Number.isFinite(Number(fabricVariant.stock))) {
+            await Product.findByIdAndUpdate(
+              item.productId,
+              { $inc: { "fabricVariants.$[entry].stock": -quantityToDeduct } },
+              { arrayFilters: [{ "entry.fabricVariantId": fabricVariant.fabricVariantId }] },
+            )
+          }
           console.log(
             `Reduced ${product.productTitle} (${item.sku || `${fabricId} / ${item.size}`}) stock by ${quantityToDeduct}`,
           )

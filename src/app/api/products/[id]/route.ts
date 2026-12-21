@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { del, put } from "@vercel/blob"
 import connectDB from "@/lib/mongodb"
 import Product from "@/models/Product"
-import { parseProductConfiguration } from "@/lib/product-configuration"
+import { isMattressCategory, parseProductConfiguration } from "@/lib/product-configuration"
 import mongoose from "mongoose"
 
 export const runtime = "nodejs"
@@ -327,6 +327,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         inventoryJson,
         customSizeUnitCostRaw,
         variants,
+        categoryLower,
       )
     } catch (error) {
       return NextResponse.json(
@@ -436,6 +437,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             const fabric = variant.fabric?.trim()
             const price = Number.parseFloat(String(variant.price ?? ""))
             const stock = Number.parseInt(String(variant.stock ?? ""), 10)
+            const hasMattressDimensions = isMattressCategory(categoryLower)
 
             if (isNaN(weight) || isNaN(length) || isNaN(width) || isNaN(height) || isNaN(price) || isNaN(stock)) {
               throw new Error(`Variant ${index + 1} has invalid numeric values. Please check all fields.`)
@@ -446,17 +448,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             }
 
             if (
-              (separatedConfiguration ? weight < 0 : weight <= 0) ||
-              (separatedConfiguration
-                ? length < 60 || length > 90 || width < 20 || width > 90 || height < 4 || height > 10
-                : length <= 0 || length > 84 || width <= 0 || width > 84 || height <= 0 || height > 6) ||
+              (hasMattressDimensions && (separatedConfiguration ? weight < 0 : weight <= 0)) ||
+              (hasMattressDimensions &&
+                (separatedConfiguration
+                  ? length < 60 || length > 90 || width < 20 || width > 90 || height < 4 || height > 10
+                  : length <= 0 || length > 84 || width <= 0 || width > 84 || height <= 0 || height > 6)) ||
+              (!hasMattressDimensions && weight < 0) ||
               price < 0 ||
               stock < 0
             ) {
               throw new Error(
-                separatedConfiguration
-                  ? `Variant ${index + 1} dimensions must be Length 60-90 in, Breadth 20-90 in, and Height 4-10 in.`
-                  : `Variant ${index + 1} dimensions must be at most 84 in for length/width and 6 in for height.`,
+                hasMattressDimensions
+                  ? separatedConfiguration
+                    ? `Variant ${index + 1} dimensions must be Length 60-90 in, Breadth 20-90 in, and Height 4-10 in.`
+                    : `Variant ${index + 1} dimensions must be at most 84 in for length/width and 6 in for height.`
+                  : `Variant ${index + 1} has invalid price, stock, or weight.`,
               )
             }
 
